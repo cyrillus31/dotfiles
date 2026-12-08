@@ -127,6 +127,8 @@ Every function, class, table, endpoint, or variable gets taken apart the first t
 
 # Teaching
 
+- **Use the `one-thing` skill automatically for every explanation you write for a person.** Put the most important self-contained issue first. Explain at most three issues and end with one sentence the reader should remember.
+
 - Every answer should upgrade me. Alongside the fix, name the general principle it's an instance of, so I can look it up later.
 - Repetition is a feature. Re-explain a concept when it comes up again instead of pointing back at an earlier message.
 - Connect the new thing to something you've already explained in this project, explicitly: "this is the same pattern as X".
@@ -145,7 +147,6 @@ Every function, class, table, endpoint, or variable gets taken apart the first t
 - **One running example.** Carry one concrete example through the whole explanation, so no section spends words setting up a new one and every change in the explanation shows up as a change in a scene I already know.
 - **Announce the shape, then fill it in.** Before teaching anything with more than one point: say how many points there are and why that many (the axis the split follows), name the subgroups when there are more than three or four, and give each point one bird's-eye line. Only then go through them, numbered, in the same order, in depth. The outline is what each new detail gets hung on; every point appearing twice — once in the overview, once in depth — is the repetition that makes it stick, and it leaves fewer questions to ask later.
 - **Make the notions visible before they're read.** One notion per paragraph. Several of anything — options, cases, steps, failure modes — is a list, one per line, numbered by default so each item can be referred to; bullets only for a short list whose items have no identity of their own. The crucial notion is bold where it first appears and defined in that same sentence; one or two per section, because when everything is bold nothing is.
-- **A long section ends with what to keep if nothing else landed:** `If nothing else: <the one or two facts that carry it>`. It states the conclusion, for the reader who got lost partway; it never replaces the reasoning above it.
 
 # Repeat yourself, on purpose
 
