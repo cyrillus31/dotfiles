@@ -84,7 +84,7 @@ It sits outside this skill's own directory deliberately. The skill directory is 
 {
   "chunk_read_minutes": [0.4, 0.6],
   "questions_per_chunk": [1, 2],
-  "answer_mode": "ask",
+  "answer_mode": "test",
   "gate_on_answers": true,
   "recap_every_response": true,
   "recap_style": "cumulative",
@@ -99,7 +99,7 @@ It sits outside this skill's own directory deliberately. The skill directory is 
 |---|---|---|
 | `chunk_read_minutes` | §2 chunk length | default ≈30 seconds, roughly 60-90 words (1 minute ≈ 150 words of technical prose). Measures the chunk body, including any takeaway line; not the status block or the questions. Changing it re-divides the content into more or fewer steps, never trims it (§2) |
 | `questions_per_chunk` | §3 how many checks | lower bound 0 disables checks for a reader who only wants the material |
-| `answer_mode` | §3 how checks are answered | `ask` asks once at the start; `freeform` or `test` skips that question for a reader who already knows which they want |
+| `answer_mode` | §3 how checks are answered | `test` uses multiple choice by default. `freeform` uses written answers. `ask` offers a choice once at the start |
 | `gate_on_answers` | §3 the gate | `false` delivers chunks back to back without waiting; the questions still get asked |
 | `recap_every_response` | §5 status block | `false` shows it only when the step changes |
 | `recap_style` | §2 recap between steps | `cumulative` shows “Picture so far” by default. `previous_step` shows only the previous step’s takeaway |
@@ -139,7 +139,7 @@ Optional, and the walkthrough works identically without it. There is no declared
 
 For example, if the final goal is to explain why retrying a payment request can charge a customer twice, and the reader rates client timeouts at 1, add a subgoal to explain what the client can infer about the payment server’s state after a timeout. Check that subgoal before teaching the duplicate-charge mechanism.
 
-**Settle the answer mode before chunk 1.** Use the mode stated in the goal message or set to `freeform` or `test` in `~/.local/state/walkthrough/settings.json`, in that order. Otherwise add one optional answer-mode choice to the questionnaire using the trade-off in §3. If the reader leaves the choice blank, use test mode in the browser and freeform in plain chat.
+**Settle the answer mode before chunk 1.** Use the mode stated in the goal message or set to `freeform` or `test` in `~/.local/state/walkthrough/settings.json`, in that order. If the setting is `ask`, offer one optional answer-mode choice in the questionnaire using the trade-off in §3. Use test mode in both interfaces when no mode is set or the reader leaves the choice blank.
 
 Offer both recap styles in one line with the opening questionnaire. Use the configured style (default `cumulative`) if the reader leaves the choice blank. Apply any requested switch from the next step and keep that choice in this walkthrough’s checkpoint.
 
@@ -240,7 +240,7 @@ Questions sit at the end of a chunk, but a reader usually reads them first and t
 
 ### Answer mode: freeform or test
 
-Checks come in two shapes, and the reader picks (§1). **Freeform is the default in plain chat. Test mode is the default in browser mode.** Freeform means producing an answer from scratch. It forces retrieval and articulation, which is what actually builds retention, and it exposes gaps the reader didn't know they had. Multiple choice is faster and lower-friction, which genuinely matters on dense material or late in a long session, and its wrong options can teach by showing the plausible-but-mistaken readings side by side. State that trade-off in one line whenever the choice comes up, so it's an informed pick rather than a coin flip.
+**Multiple choice (test mode) is the default in both interfaces.** The reader can choose freeform (§1). Freeform means producing an answer from scratch. It forces retrieval and articulation, which is what actually builds retention, and it exposes gaps the reader didn't know they had. Multiple choice is faster and lower-friction, which genuinely matters on dense material or late in a long session, and its wrong options can teach by showing the plausible-but-mistaken readings side by side. State that trade-off in one line whenever the choice comes up, so it's an informed pick rather than a coin flip.
 
 **The reader can switch at any point**, just by saying so. Honour it from the next question onward; never re-ask what has already been answered in the other mode.
 
