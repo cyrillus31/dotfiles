@@ -52,6 +52,10 @@ The `answers` command is for inspecting saved answers during troubleshooting.
 `step`, `title`, and `goal` are required strings. `lesson` and `feedback` are plain text.
 `recap` is a list of factual statements. Leave it empty at step 1.
 `recap_style` is `cumulative` (default) or `previous_step`.
+In cumulative mode, follow §2 of [the skill](../SKILL.md). Copy the prior
+`recap` entries in order and append newly verified facts. Put comments
+about answers and progress in `feedback`. The complete step carries the
+full picture, including the facts and connections verified in the final check.
 
 Use `checks` for questions that collect an answer. Each check has a `prompt`.
 Include an `options` list for test mode and vary the position of the correct
