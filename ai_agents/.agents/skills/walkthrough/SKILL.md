@@ -289,7 +289,11 @@ Verdict: <correct, partly correct, incorrect, or needs clarification, with the s
 
 🔎 Checks
 
-✅ Q1 — <the question, one line>
+❓ Q1 — <multiple-choice question, with its setup as needed>
+
+1. <first choice>
+2. <second choice>
+3. <third choice>
 
 ──────────────────────────────────────────────
 
@@ -301,11 +305,7 @@ Verdict: <correct, partly correct, incorrect, or needs clarification, with the s
 
 ──────────────────────────────────────────────
 
-❓ Q3 — <multiple-choice question, with its setup as needed>
-
-1. <first choice>
-2. <second choice>
-3. <third choice>
+✅ Q3 — <the question, one line>
 ````
 
 Keep all three section headings even when a body is empty. At step 1, leave the recap body empty. For a check-only step, leave the lesson body empty. With checks disabled, leave the checks body empty. Show subgoal lines only while subgoals are active. Use the template’s emoji markers for headings and question status. Before sending, check the headings, order, and spacing. Check that each question appears once under **Checks**. Read each new system term as a reader seeing it for the first time. If the definition gives only its purpose, add the verified representation required by §2.
