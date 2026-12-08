@@ -54,7 +54,8 @@ The `answers` command is for inspecting saved answers during troubleshooting.
 `recap_style` is `cumulative` (default) or `previous_step`.
 In cumulative mode, follow §2 of [the skill](../SKILL.md). Keep prior
 `recap` statements verbatim and add newly verified facts where they belong.
-For a flow, use entries with step or substep labels in execution order. Put comments
+For a flow, use entries with step or substep labels in execution order.
+Keep standalone insights as separate entries in the same list. Put comments
 about answers and progress in `feedback`. The complete step carries the
 full picture, including the facts and connections verified in the final check.
 
