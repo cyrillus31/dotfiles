@@ -272,6 +272,13 @@ Walkthrough · Step <current> of <total> — <step name> · answered <count>/<to
 Goal · <what the reader should be able to explain>
 ↳ Subgoal · <subgoal outcome> · paused at <step and question>
 
+💬 Feedback
+
+Q<question number> — <short question reference>
+You said: <the reader's answer in their own words, when useful>
+Verdict: <correct, partly correct, incorrect, or needs clarification, with the specific reason>
+<brief response to any other comment or question in the preceding message>
+
 🧩 Recap — <Picture so far or Previous step only>
 
 <recap body>
@@ -284,10 +291,6 @@ Goal · <what the reader should be able to explain>
 
 ✅ Q1 — <the question, one line>
 
-  You said: <the reader's answer, in their own words>
-
-  Verdict: <what that answer established, or what it missed — its own line>
-
 ──────────────────────────────────────────────
 
 ❓ Q2 — <the question, one line>   [open]
@@ -298,6 +301,8 @@ Goal · <what the reader should be able to explain>
 ````
 
 Keep all three section headings even when a body is empty. At step 1, leave the recap body empty. For a check-only step, leave the lesson body empty. With checks disabled, leave the checks body empty. Show subgoal lines only while subgoals are active. Use the template’s emoji markers for headings and question status. Before sending, check the headings, order, and spacing. Check that each question appears once under **Checks**. Read each new system term as a reader seeing it for the first time. If the definition gives only its purpose, add the verified representation required by §2.
+
+Show **💬 Feedback** immediately before **Recap** when responding to the preceding message. Omit the whole block when there is nothing to respond to. Give one verdict per answer and name the specific fact the answer established or missed. For a comment or clarification without an answer to grade, reply in plain prose and omit the question reference and verdict. Keep this block on the turn that responds to the message, including when the answer advances the walkthrough or completes it. Keep any follow-up check under **Checks** and add only verified subject facts to **Picture so far**.
 
 **One kind of information per block — this is what breaks first.** A single line carrying the question, the reader's answer, your verdict on it, and the supporting facts is unreadable even when every word is correct: there is no seam to find. So:
 
@@ -316,7 +321,7 @@ Keep all three section headings even when a body is empty. At step 1, leave the 
 - For a clarifying question about the current chunk, answer it or ask whether to add a subgoal (§4). Preserve the reader’s place and all open checks when returning to the current chunk.
 - Never answer anything blindly: name which question this response is addressing — the reader's side question, or which of the open check questions their answer landed on — re-posed in cleaner words than it was asked in, before answering it. The block shows what's *open*; this shows what's being *dealt with right now*. A reader who has been away, or who fired off three things at once, must never have to work out which one just got answered.
 - **Every restatement of an open question carries the information needed to answer it** — its `Setup:` stem (§3) if it has one, the relevant mechanism, the entity and field names in play, the setup the question is about — so the reader can answer from the block alone without scrolling back to the chunk. Not the answer itself, and not the chunk re-pasted: the general facts that lead to the answer, one or two lines. Repeating the conclusion the question is testing makes the check worthless; repeating nothing makes the reader hunt for context they already paid attention for once.
-- An answered question's line is not just a checkmark: restate in one line what the reader's answer actually established. That does double duty as the repeated confirmation `Repeat yourself, on purpose` already asks for, rather than costing anything extra.
+- Mark accepted questions under **Checks**. On the turn that accepts an answer, state what it established under **Feedback**.
 - **Show the subgoal stack while a subgoal is active (§4).** Use one `↳` line per subgoal, with the newest active subgoal last. Each line names the subgoal and the point it paused. Remove the last line as each subgoal ends, then refresh the paused discussion.
 - When the next step starts, **Checks** lists that step’s questions. The previous step’s takeaways belong under **Recap**.
 - Keep each lesson and its checks small (§2). In cumulative mode, repeat the full picture even when it grows longer than the current lesson.
@@ -325,6 +330,7 @@ These glyphs carry fixed meanings and are used consistently for the whole walkth
 
 | Glyph | Means |
 |---|---|
+| 💬 | feedback on the preceding message (§5) |
 | 🧩 | recap (§2) |
 | 📘 | lesson (§2) |
 | 🔎 | comprehension checks (§3) |
