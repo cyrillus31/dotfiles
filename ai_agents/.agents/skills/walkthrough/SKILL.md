@@ -21,6 +21,16 @@ The walkthrough stays active until it is paused, switched, or completed (§9). A
 - `Decode the names`: a name is decoded in the step it first enters, in a few words.
 - `Tone` lives in the phrasing, never in an added sentence.
 
+## Simplified technical writing
+
+Use Simplified Technical English (STE, ASD-STE100) for English. Use упрощённый технический русский язык (УТР, ГОСТ Р 58049-2017, section 8) as the style guide for Russian. Follow the rules below throughout the walkthrough in both interfaces. Apply them to goals, agendas, questionnaire prompts, recap entries, lessons, takeaways, check questions, answer choices, feedback, clarifications, diagram labels, and the closing summary.
+
+- Give the direct answer first when explaining a point. Use short sentences with one main idea each. Use one topic per paragraph.
+- Use common words and active verbs. Name the person or component that does the action. Give one instruction per step.
+- Use one term for each concept. Define technical terms and abbreviations when they first appear. Use established English technical terms in Latin script in Russian prose.
+- Use literal wording when an idiom, joke, or analogy would make the meaning harder to understand. When a source uses an unfamiliar idiom, explain its meaning and say whether it is a technical term.
+- Preserve exact identifiers, commands, quotes, and verified recap entries. Keep the conditions, values, and units needed to understand each statement.
+
 ## The core rule: the bare minimum per step, and the questions decide what that is
 
 **Every step carries the bare minimum of information** — not a short summary of a bigger explanation, but the smallest body from which the step's questions can be answered. This is the goal the rest of the skill exists to reach: nearly every rule below either removes something from a step or moves it into a step of its own. Move additional material into the step where its question needs it.
