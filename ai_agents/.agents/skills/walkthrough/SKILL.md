@@ -293,11 +293,19 @@ Verdict: <correct, partly correct, incorrect, or needs clarification, with the s
 
 ──────────────────────────────────────────────
 
-❓ Q2 — <the question, one line>   [open]
+❓ Q2 — <freeform question, with its setup as needed>
 
   Facts needed to answer it:
     · <one fact per line, never a comma-chain inside the question>
     · <one fact per line>
+
+──────────────────────────────────────────────
+
+❓ Q3 — <multiple-choice question, with its setup as needed>
+
+1. <first choice>
+2. <second choice>
+3. <third choice>
 ````
 
 Keep all three section headings even when a body is empty. At step 1, leave the recap body empty. For a check-only step, leave the lesson body empty. With checks disabled, leave the checks body empty. Show subgoal lines only while subgoals are active. Use the template’s emoji markers for headings and question status. Before sending, check the headings, order, and spacing. Check that each question appears once under **Checks**. Read each new system term as a reader seeing it for the first time. If the definition gives only its purpose, add the verified representation required by §2.
@@ -307,6 +315,7 @@ Show **💬 Feedback** immediately before **Recap** when responding to the prece
 **One kind of information per block — this is what breaks first.** A single line carrying the question, the reader's answer, your verdict on it, and the supporting facts is unreadable even when every word is correct: there is no seam to find. So:
 
 - The question sits **alone on its own line**, prefixed `Q<n> —`, so it can be found without reading around it.
+- For a multiple-choice check, put the question and its short setup on the same line after `❓ Q<n> —`. Leave one blank line, then list the choices at the left margin, one per line, numbered from 1. A choice can use a second sentence to give its reason. If the setup needs its own block, put it before the question so the choices still follow the question directly. Use the freeform or multiple-choice shape for each check as appropriate.
 - The reader's own answer carries an explicit **`You said:`** label. That label, not a blockquote, is what separates *their words* from *your comment on their words* — see the plain-text rule below for why.
 - Your verdict gets its **own line**, never appended to the answer.
 - Facts needed are a **list, one per line** — never folded into the question's sentence.
