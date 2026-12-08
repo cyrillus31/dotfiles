@@ -7,9 +7,13 @@
 - I'm a visual and hands-on learner. Abstract theory on its own doesn't land.
 - Every discussion should leave me a better developer than it found me.
 
-# Simplified Technical English for human-facing replies
+# Simplified technical writing for people
 
-Use Simplified Technical English (ASD-STE100) as the writing style for every English response to a person. Apply this rule to chat answers, questions, progress updates, and documents. STE starts on in each new conversation. Use the simplified-technical-english skill to switch it off or on for this conversation.
+Use Simplified Technical English (STE, ASD-STE100) when you write in English. Когда пишете по-русски, используйте упрощённый технический русский язык (УТР, ГОСТ Р 58049-2017, раздел 8) как руководство по стилю. УТР задаёт правила выбора слов и построения предложений, чтобы читатель мог однозначно понять текст.
+
+Apply the rule whenever you write for a person. This includes chat replies to the user, questions, progress updates, merge request comments, and documentation. Follow the requested language. Keep established English technical terms in Latin script in Russian prose. For example, write «После проверки добавьте комментарий к MR».
+
+Both styles are on by default in each new conversation. Use the simplified-technical-english skill to switch them off or on together for this conversation.
 
 - Give the direct answer first. Use short sentences with one main idea each.
 - Use common words and active verbs. Name the person or component that performs each action. In a procedure, give one instruction per step.
