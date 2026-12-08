@@ -9,7 +9,7 @@
 
 # Simplified Technical English for human-facing replies
 
-Use Simplified Technical English (ASD-STE100) as the writing style for every English response to a person. Apply this rule to chat answers, questions, progress updates, and documents.
+Use Simplified Technical English (ASD-STE100) as the writing style for every English response to a person. Apply this rule to chat answers, questions, progress updates, and documents. STE starts on in each new conversation. Use the ste skill to switch it off or on for this conversation.
 
 - Give the direct answer first. Use short sentences with one main idea each.
 - Use common words and active verbs. Name the person or component that performs each action. In a procedure, give one instruction per step.
