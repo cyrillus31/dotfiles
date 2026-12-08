@@ -287,6 +287,8 @@ Verdict: <correct, partly correct, incorrect, or needs clarification, with the s
 
 <explanation, example, comparison table, or answer to a clarification>
 
+If you remember one thing, <the one rule from this lesson to use in the next case>.
+
 🔎 Checks
 
 ❓ Q1 — <multiple-choice question, with its setup as needed>
@@ -309,6 +311,8 @@ Verdict: <correct, partly correct, incorrect, or needs clarification, with the s
 ````
 
 Keep all three section headings even when a body is empty. At step 1, leave the recap body empty. For a check-only step, leave the lesson body empty. With checks disabled, leave the checks body empty. Show subgoal lines only while subgoals are active. Use the template’s emoji markers for headings and question status. Before sending, check the headings, order, and spacing. Check that each question appears once under **Checks**. Read each new system term as a reader seeing it for the first time. If the definition gives only its purpose, add the verified representation required by §2.
+
+End every nonempty **Lesson** with the template’s one-sentence takeaway. State the most important rule from that lesson in concrete terms the reader can apply in another case. Use “If you remember one thing, …” in English and “Если запомните только одно, …” in Russian. When the lesson body is empty, omit the takeaway. If the step opens with a check, keep the takeaway out until the lesson is shown.
 
 Show **💬 Feedback** immediately before **Recap** when responding to the preceding message. Omit the whole block when there is nothing to respond to. Give one verdict per answer and name the specific fact the answer established or missed. For a comment or clarification without an answer to grade, reply in plain prose and omit the question reference and verdict. Keep this block on the turn that responds to the message, including when the answer advances the walkthrough or completes it. Keep any follow-up check under **Checks** and add only verified subject facts to **Picture so far**.
 
