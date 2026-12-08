@@ -265,20 +265,23 @@ A reader’s clarifying question can reveal a topic that needs its own teaching.
 
 ## 5. Fixed step template and visual markers
 
-**Use the following layout for every step.** Keep the section labels and order fixed. Fill in the placeholders with the current step’s content. The opening overview and agenda (§1) go before the first step’s template. When replying within a step, use the same layout. If `recap_every_response` is false, omit the status header on replies that stay in the same step. Show the header when resuming. Ordinary chat while all walkthroughs are paused follows §9.
+**Use this template for every terminal step and every reply within a step**, including subgoals, clarifications, and resumed steps. Copy the section headings, emoji markers, and blank lines as shown. Replace only the placeholders and use the configured recap label. Render the filled template as plain text without the surrounding fence. Put the opening overview and agenda (§1) before the first step. If `recap_every_response` is false, omit the status header on replies that stay in the same step. Show the header when resuming.
 
 ````
-🎓 Walkthrough · Step 2 of 5 — <step name> · answered 1/2
-🎯 Goal: <goal, one short line>
-↳ Subgoal: <what the reader should be able to explain>  ·  paused at: step 2 Q2
+Walkthrough · Step <current> of <total> — <step name> · answered <count>/<total checks>
+Goal · <what the reader should be able to explain>
+↳ Subgoal · <subgoal outcome> · paused at <step and question>
 
-Recap — <Picture so far or Previous step only>
-<recap>
+🧩 Recap — <Picture so far or Previous step only>
 
-Lesson
+<recap body>
+
+📘 Lesson
+
 <explanation, example, comparison table, or answer to a clarification>
 
-Checks
+🔎 Checks
+
 ✅ Q1 — <the question, one line>
 
   You said: <the reader's answer, in their own words>
@@ -294,7 +297,7 @@ Checks
     · <one fact per line>
 ````
 
-Keep the three section labels even when a body is empty. At step 1, leave the recap body empty. For a check-only step, leave the lesson body empty. With checks disabled, leave the checks body empty. Show subgoal lines only while subgoals are active. Before sending, check the order and that each question appears once under **Checks**. Read each new system term as a reader seeing it for the first time. If the definition gives only its purpose, add the verified representation required by §2.
+Keep all three section headings even when a body is empty. At step 1, leave the recap body empty. For a check-only step, leave the lesson body empty. With checks disabled, leave the checks body empty. Show subgoal lines only while subgoals are active. Use the template’s emoji markers for headings and question status. Before sending, check the headings, order, and spacing. Check that each question appears once under **Checks**. Read each new system term as a reader seeing it for the first time. If the definition gives only its purpose, add the verified representation required by §2.
 
 **One kind of information per block — this is what breaks first.** A single line carrying the question, the reader's answer, your verdict on it, and the supporting facts is unreadable even when every word is correct: there is no seam to find. So:
 
@@ -322,8 +325,9 @@ These glyphs carry fixed meanings and are used consistently for the whole walkth
 
 | Glyph | Means |
 |---|---|
-| 🎓 | walkthrough mode is active — opens the status block |
-| 🎯 | the goal (§1) |
+| 🧩 | recap (§2) |
+| 📘 | lesson (§2) |
+| 🔎 | comprehension checks (§3) |
 | ✅ | question answered and accepted |
 | ❓ | question still open |
 | ↳ | an approved subgoal and the point it paused (§4) |
