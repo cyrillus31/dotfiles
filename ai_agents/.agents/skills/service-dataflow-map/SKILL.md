@@ -1,6 +1,6 @@
 ---
 name: service-dataflow-map
-description: Build an interactive service map from endpoints, background triggers, or review diffs. Trace network hops, data changes, and code in linked views. Use for visual API maps, service data flows, and explaining what a merge request changes. The page can complement a walkthrough and works on its own.
+description: Map an existing service or compare how it works before and after a merge request. Build an interactive browser map from endpoints and background triggers. Switch between Network, Data, Code, and optional Business views. In review mode, switch between the actual base and head paths and highlight the changes.
 ---
 
 # Service data-flow map
@@ -9,7 +9,7 @@ Produce a self-contained HTML page and its editable JSON map. Start with an entr
 
 ## Trace the flow
 
-1. Set the scope and source revisions. For review work, resolve the actual base and head commits for every repository. Read the diff and enough unchanged code to verify callers and return paths. Treat draft review findings as claims to check. Label a change only after comparing the two revisions.
+1. Set the scope and source revisions. For an existing system, map the selected revision as `flows`. For a review, resolve the actual base and head commits for each repository. Trace the head into `flows` and the base independently into `baseFlows`. Verify entry points, links, and evidence in each snapshot. Omit an entry point from a snapshot when the source establishes that it is absent. Use a note for an unverified detail.
 2. List the relevant clients and entry points. Include browsers, other services, jobs, webhooks, or queue consumers when the source shows that they start work. Use exact HTTP methods and route paths, RPC names, command names, or worker triggers.
 3. Follow one named outcome per flow. Keep the same actors, identifiers, example values, and sequence through all views. Map the success path and any consequential branch that the evidence supports, such as a retry, validation failure, or dropped event. Record a real operating limit only when it explains the flow.
 4. For each step, distinguish the process boundary from an in-process call. Include direction, protocol, and whether the caller waits. State what crosses the boundary and what the receiving component returns or stores. At a database or queue, name the owner, record or table, fields, and read or write. Use labelled illustrative values and omit credentials. Name the handler or function and cite its source. Use **Business** for relevant decision rules and extend that view only where another rule explains a user outcome.
@@ -33,4 +33,4 @@ Read [the map format](references/map-format.md). Use [the sample map](examples/s
 node <skill>/scripts/render.mjs map.json map.html
 ```
 
-Confirm that the renderer accepts the map. Compare a second render when test evidence for deterministic delivery matters. Open the output locally and follow an entry point through Network, Data, and Code. Check that the selected step stays selected while views change. Exercise a branch, a connected-flow link, and any change filter. Compare at least one endpoint, one storage operation, and each consequential change against cited sources. Check a narrow viewport if available. Report separately which behaviour was verified in source, in the browser, or at runtime. Write the map and page only to the chosen output location. Publish them only when the user requests publication.
+Confirm that the renderer accepts the map. Compare a second render when test evidence for deterministic delivery matters. Open the output locally and follow an entry point through Network, Data, and Code. For a review, switch Before and After on a shared step and on a step or entry point that exists only on one side. Check the visible edges and evidence in each revision. Exercise a branch, a connected-flow link, and any change filter. Compare at least one endpoint, one storage operation, and each consequential change against cited sources. Report which behaviour was verified in source, in the browser, or at runtime. Publish the map only when the user requests publication.

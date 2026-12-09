@@ -71,6 +71,8 @@
   .map-header .entry { color:var(--blue); overflow-wrap:anywhere; margin-bottom:.35rem; font-size:.85rem }
   .map-header .muted { margin-top:.4rem; max-width:78ch }
   .toolbar { display:flex; justify-content:space-between; align-items:center; gap:.7rem; flex-wrap:wrap; padding-top:1rem }
+  .snapshot-controls { display:flex; align-items:center; gap:.65rem; margin-bottom:.75rem }
+  .snapshot-controls[hidden] { display:none }
   .view-controls { display:inline-flex; gap:2px; padding:.22rem; border-radius:9px; background:var(--surface); border:1px solid var(--border) }
   .view-controls button {
     padding:.38rem .65rem; background:transparent; border:1px solid transparent;
@@ -154,9 +156,14 @@
     </nav>
     <main id="main">
       <header class="map-header">
+        <div class="snapshot-controls" id="snapshot-controls" hidden>
+          <span class="label">Revision</span>
+          <div class="view-controls" id="snapshots" role="group" aria-label="Revision"></div>
+        </div>
         <p class="entry" id="entry"></p>
         <h2 id="flow-title"></h2>
         <p class="muted" id="flow-summary"></p>
+        <p class="muted" id="selection-note" role="status" hidden></p>
         <div class="toolbar">
           <div class="view-controls" id="views" role="group" aria-label="Flow view"></div>
           <label class="filter" id="filter-label"><input id="changes" type="checkbox"> Changed steps only</label>
@@ -182,12 +189,17 @@
     business:{rule:"Rule"}
   };
   const initial = new URLSearchParams(location.hash.slice(1));
-  const anyChanges = map.flows.some((flow) => flow.steps.some((step) => step.change));
-  let flow = map.flows.find((item) => item.id === initial.get("flow")) || map.flows[0];
-  let selected = flow.steps.find((step) => step.id === initial.get("step")) || flow.steps[0];
+  const comparison = Boolean(map.baseFlows);
+  const anyChanges = [...map.flows, ...(map.baseFlows ?? [])].some((flow) => flow.steps.some((step) => step.change));
+  let snapshot = comparison && initial.get("snapshot") === "base" ? "base" : "head";
+  let flow;
+  let selected;
+  let flowId = initial.get("flow");
+  let stepId = initial.get("step");
   let view = Object.hasOwn(viewLabels, initial.get("view")) ? initial.get("view") : "network";
   let onlyChanges = anyChanges && initial.get("changes") === "1";
   const viewButtons = new Map();
+  const snapshotButtons = new Map();
 
   function element(tag, text, className) {
     const node = document.createElement(tag);
@@ -207,17 +219,23 @@
     return onlyChanges ? item.steps.filter((step) => step.change) : item.steps;
   }
 
+  function activeFlows() {
+    return snapshot === "base" ? map.baseFlows : map.flows;
+  }
+
   function savedSelection() {
-    const state = new URLSearchParams({ flow:flow.id, step:selected.id, view });
+    const state = new URLSearchParams({ view });
+    if (comparison) state.set("snapshot", snapshot);
+    if (flowId) state.set("flow", flowId);
+    if (stepId) state.set("step", stepId);
     if (onlyChanges) state.set("changes", "1");
     const fragment = "#" + state.toString();
     if (location.hash !== fragment) history.replaceState(null, "", fragment);
   }
 
   function selectFlow(item) {
-    flow = item;
-    selected = visibleSteps(flow)[0];
-    ensureVisibleSelection();
+    flowId = item.id;
+    stepId = visibleSteps(item)[0]?.id;
     render();
     $("flows").querySelector('[aria-current="true"]')?.focus();
   }
@@ -226,7 +244,7 @@
     const query = $("search").value.trim().toLowerCase();
     const list = $("flows");
     list.replaceChildren();
-    for (const item of map.flows) {
+    for (const item of activeFlows()) {
       if (onlyChanges && visibleSteps(item).length === 0) continue;
       const searchText = [item.title, item.entry.client, item.entry.label, item.entry.kind].join(" ").toLowerCase();
       if (!searchText.includes(query)) continue;
@@ -249,6 +267,11 @@
 
   function renderInspector() {
     const details = $("details");
+    details.hidden = !selected;
+    if (!selected) {
+      details.replaceChildren();
+      return;
+    }
     const value = selected[view];
     details.replaceChildren(element("p", viewLabels[view], "label"), element("h3", selected.title));
     details.append(button("Back to selected step", "detail-jump", () => focusSection($(`step-${selected.id}`))));
@@ -263,7 +286,7 @@
     if (selected.change) {
       const { kind, before, after } = selected.change;
       const section = element("section", undefined, "section");
-      section.append(element("h3", "Change", kind));
+      section.append(element("h3", "Change · " + kind, kind));
       const change = element("dl");
       addField(change, "Base", before);
       addField(change, "Head", after);
@@ -294,7 +317,7 @@
       const links = element("div", undefined, "branches");
       section.append(element("h3", "Connected flows"), links);
       for (const link of selected.related) {
-        const targetFlow = map.flows.find((item) => item.id === link.flow);
+        const targetFlow = activeFlows().find((item) => item.id === link.flow);
         const target = targetFlow.steps.find((item) => item.id === link.step);
         links.append(jumpButton(targetFlow, target, link.label));
       }
@@ -333,6 +356,8 @@
 
   function selectStep(step) {
     selected = step;
+    stepId = step.id;
+    renderSelectionNote();
     renderSteps();
     renderInspector();
     savedSelection();
@@ -352,9 +377,8 @@
         onlyChanges = false;
         $("changes").checked = false;
       }
-      flow = targetFlow;
-      selected = target;
-      ensureVisibleSelection();
+      flowId = targetFlow.id;
+      stepId = target.id;
       render();
       $(`step-${selected.id}`).focus();
     });
@@ -362,7 +386,7 @@
 
   function renderSteps() {
     const list = $("steps");
-    const steps = visibleSteps(flow);
+    const steps = flow ? visibleSteps(flow) : [];
     list.replaceChildren();
     steps.forEach((step, index) => {
       const item = element("li");
@@ -394,13 +418,37 @@
     });
   }
 
+  function renderSelectionNote() {
+    const note = $("selection-note");
+    if (!flow) {
+      note.textContent = activeFlows().length ? "This entry point is absent in this revision. Select another entry point or switch revisions." : "This revision has no mapped entry points.";
+    } else if (!selected) {
+      note.textContent = "No changed steps in this entry point. Turn off the filter to see its flow.";
+    } else if (stepId && !flow.steps.some((step) => step.id === stepId)) {
+      note.textContent = "The selected step is absent in this revision. Showing the first available step.";
+    } else {
+      note.textContent = "";
+    }
+    note.hidden = !note.textContent;
+  }
+
   function render() {
-    $("entry").textContent = flow.entry.client + " → " + flow.entry.label;
-    $("flow-title").textContent = flow.title;
-    $("flow-summary").textContent = flow.summary;
+    const flows = activeFlows();
+    flow = flows.find((item) => item.id === flowId) || (!flowId ? flows[0] : undefined);
+    flowId ??= flow?.id;
+    const steps = flow ? visibleSteps(flow) : [];
+    selected = steps.find((step) => step.id === stepId) || steps[0];
+    stepId ??= selected?.id;
+    $("entry").textContent = flow ? flow.entry.client + " → " + flow.entry.label : "";
+    $("flow-title").textContent = flow?.title ?? (snapshot === "base" ? "Before" : "After");
+    $("flow-summary").textContent = flow?.summary ?? "";
+    renderSelectionNote();
+    for (const [key, control] of snapshotButtons) {
+      control.setAttribute("aria-pressed", String(key === snapshot));
+    }
     for (const [key, control] of viewButtons) {
       control.setAttribute("aria-pressed", String(key === view));
-      control.hidden = key === "business" && !flow.steps.some((step) => step.business);
+      control.hidden = !flow || (key === "business" && key !== view && !flow.steps.some((step) => step.business));
     }
     renderCatalog();
     renderSteps();
@@ -418,6 +466,17 @@
     li.append(element("strong", revision.label + " "), element("code", revision.base + " → " + revision.head));
     $("revisions").append(li);
   }
+  if (comparison) {
+    $("snapshot-controls").hidden = false;
+    for (const [key, title] of [["base", "Before"], ["head", "After"]]) {
+      const control = button(title, undefined, () => {
+        snapshot = key;
+        render();
+      });
+      snapshotButtons.set(key, control);
+      $("snapshots").append(control);
+    }
+  }
   for (const [key, title] of Object.entries(viewLabels)) {
     const control = button(title, undefined, () => { view = key; render(); });
     viewButtons.set(key, control);
@@ -428,16 +487,10 @@
   $("changes").checked = onlyChanges;
   $("changes").addEventListener("change", (event) => {
     onlyChanges = event.currentTarget.checked;
-    ensureVisibleSelection();
     render();
   });
 
-  function ensureVisibleSelection() {
-    if (visibleSteps(flow).length === 0) flow = map.flows.find((item) => visibleSteps(item).length > 0);
-    if (!visibleSteps(flow).includes(selected)) selected = visibleSteps(flow)[0];
-    if (view === "business" && !flow.steps.some((step) => step.business)) view = "network";
-  }
-  ensureVisibleSelection();
+  if (![...map.flows, ...(map.baseFlows ?? [])].some((item) => item.id === flowId)) flowId = undefined;
   render();
 </script>
 </body>

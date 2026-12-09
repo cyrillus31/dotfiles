@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { renderMap, validateMap } from "./render.mjs";
 
-const example = JSON.parse(readFileSync(new URL("../examples/shipment-map.json", import.meta.url), "utf8"));
+const comparisonExample = JSON.parse(readFileSync(new URL("../examples/shipment-map.json", import.meta.url), "utf8"));
+const { baseFlows: _baseFlows, ...example } = comparisonExample;
 const template = readFileSync(new URL("../assets/map.html", import.meta.url), "utf8");
 
 test("the example renders reproducibly as a single page", () => {
@@ -47,4 +48,32 @@ test("the map accepts a step with unknown view detail", () => {
   const map = structuredClone(example);
   map.flows[0].steps[0] = { id: "check-input", title: "Validate input" };
   assert.doesNotThrow(() => validateMap(map));
+});
+
+test("comparison marks additions, removals, and changed edges on the correct snapshots", () => {
+  const step = (id) => ({ id, title: id });
+  const flow = (steps) => ({ ...example.flows[0], steps });
+  const map = {
+    version: 1,
+    title: "Comparison",
+    baseFlows: [flow([step("entry"), step("old-worker"), step("finish")])],
+    flows: [flow([step("entry"), step("new-worker"), step("finish")])],
+  };
+  const [, encoded] = renderMap(map, template).match(/id="flow-data">([^<]*)<\/script>/);
+  const result = JSON.parse(encoded);
+  const kinds = ([item]) => item.steps.map(({ change }) => change?.kind);
+  assert.deepEqual(kinds(result.baseFlows), ["changed", "removed", undefined]);
+  assert.deepEqual(kinds(result.flows), ["changed", "added", undefined]);
+  assert.equal(map.flows[0].steps[0].change, undefined);
+  map.baseFlows[0].steps[0].next = ["new-worker"];
+  assert.throws(() => validateMap(map), /map\.baseFlows.*unknown step "new-worker"/);
+});
+
+test("the shipment comparison renders both snapshots reproducibly", () => {
+  const page = renderMap(comparisonExample, template);
+  assert.equal(page, renderMap(comparisonExample, template));
+  const [, encoded] = page.match(/id="flow-data">([^<]*)<\/script>/);
+  const result = JSON.parse(encoded);
+  assert.equal(result.baseFlows[0].steps.find((step) => step.id === "call-carrier").change.kind, "removed");
+  assert.equal(result.flows[0].steps.find((step) => step.id === "save-job").change.kind, "added");
 });

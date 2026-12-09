@@ -3,6 +3,42 @@
   "title": "Shipment requests",
   "description": "Illustrative review of a checkout service that now submits each shipment through a durable queue.",
   "revisions": [{"label": "Illustration", "base": "before queue", "head": "after queue"}],
+  "baseFlows": [
+    {
+      "id": "submit-shipment",
+      "title": "Request a shipment",
+      "summary": "The browser waits while the API sends the shipment to the carrier.",
+      "entry": {"kind": "http", "label": "POST /shipments", "client": "Checkout browser"},
+      "steps": [
+        {
+          "id": "check-input",
+          "title": "Check the shipment request",
+          "network": {"from": "Checkout browser", "operation": "HTTPS POST /shipments", "to": "Checkout API"},
+          "data": {"input": "{\"order_id\":\"example-order-17\"}", "output": "The API accepts a valid order ID for dispatch."},
+          "next": ["call-carrier", "reject-request"]
+        },
+        {
+          "id": "call-carrier",
+          "title": "Call the carrier from the API",
+          "network": {"from": "Checkout API", "operation": "HTTPS POST /carrier/shipments", "to": "Carrier API"},
+          "data": {"input": "{\"order_id\":\"example-order-17\"}", "output": "The carrier returns a shipment ID."}
+        },
+        {
+          "id": "accept-request",
+          "title": "Return the carrier shipment ID",
+          "network": {"from": "Checkout API", "operation": "HTTP 201 Created", "to": "Checkout browser"},
+          "data": {"input": "Carrier shipment ID", "output": "The browser receives the shipment ID."},
+          "next": []
+        },
+        {
+          "id": "reject-request",
+          "title": "Return a field error",
+          "network": {"from": "Checkout API", "operation": "HTTP 422", "to": "Checkout browser"},
+          "data": {"input": "A request without order_id", "output": "The response names the missing order_id field."}
+        }
+      ]
+    }
+  ],
   "flows": [
     {
       "id": "submit-shipment",

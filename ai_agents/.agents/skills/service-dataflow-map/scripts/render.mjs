@@ -83,20 +83,12 @@ function validateStep(step, path, seen) {
   }
 }
 
-export function validateMap(map) {
-  object(map, "map", ["version", "title", "flows"], ["description", "revisions"]);
-  requireValue(map.version === 1, "map.version", "must be 1");
-  string(map.title, "map.title");
-  if (Object.hasOwn(map, "description")) string(map.description, "map.description");
-  if (Object.hasOwn(map, "revisions")) {
-    array(map.revisions, "map.revisions", 1);
-    map.revisions.forEach((revision, index) => fields(revision, `map.revisions[${index}]`, ["label", "base", "head"]));
-  }
-  array(map.flows, "map.flows", 1);
+function validateFlows(flows, root, minimum) {
+  array(flows, root, minimum);
   const flowIds = new Set();
   const stepsByFlow = new Map();
-  map.flows.forEach((flow, index) => {
-    const path = `map.flows[${index}]`;
+  flows.forEach((flow, index) => {
+    const path = `${root}[${index}]`;
     object(flow, path, ["id", "title", "summary", "entry", "steps"]);
     uniqueId(flow.id, `${path}.id`, flowIds);
     fields({ title: flow.title, summary: flow.summary }, path, ["title", "summary"]);
@@ -110,10 +102,10 @@ export function validateMap(map) {
       step.next?.forEach((id, j) => requireValue(stepIds.has(id), `${path}.steps[${i}].next[${j}]`, `refers to unknown step "${id}"`));
     });
   });
-  map.flows.forEach((flow, i) => {
+  flows.forEach((flow, i) => {
     flow.steps.forEach((step, j) => {
       step.related?.forEach((link, k) => {
-        const path = `map.flows[${i}].steps[${j}].related[${k}]`;
+        const path = `${root}[${i}].steps[${j}].related[${k}]`;
         requireValue(stepsByFlow.has(link.flow), `${path}.flow`, `refers to unknown flow "${link.flow}"`);
         requireValue(stepsByFlow.get(link.flow).has(link.step), `${path}.step`, `refers to unknown step "${link.step}"`);
       });
@@ -121,8 +113,59 @@ export function validateMap(map) {
   });
 }
 
+export function validateMap(map) {
+  object(map, "map", ["version", "title", "flows"], ["description", "revisions", "baseFlows"]);
+  requireValue(map.version === 1, "map.version", "must be 1");
+  string(map.title, "map.title");
+  if (Object.hasOwn(map, "description")) string(map.description, "map.description");
+  if (Object.hasOwn(map, "revisions")) {
+    array(map.revisions, "map.revisions", 1);
+    map.revisions.forEach((revision, index) => fields(revision, `map.revisions[${index}]`, ["label", "base", "head"]));
+  }
+  const comparison = Object.hasOwn(map, "baseFlows");
+  validateFlows(map.flows, "map.flows", comparison ? 0 : 1);
+  if (comparison) {
+    validateFlows(map.baseFlows, "map.baseFlows", 0);
+    requireValue(map.flows.length + map.baseFlows.length > 0, "map", "must have a flow in at least one snapshot");
+  }
+}
+
+function comparableSteps(flow) {
+  return flow.steps.map((step, index) => ({
+    title: step.title,
+    ...Object.fromEntries(Object.entries(viewFields).map(([view, keys]) => [
+      view, step[view] && [...keys, "details"].map((key) => step[view][key]),
+    ])),
+    next: step.next ?? flow.steps.slice(index + 1, index + 2).map((next) => next.id),
+    related: (step.related ?? []).map(({ flow, step, label }) => [flow, step, label]),
+    entry: index === 0 ? [flow.title, flow.summary, flow.entry.kind, flow.entry.label, flow.entry.client] : undefined,
+  }));
+}
+
+function markChanges(flows, otherFlows, before) {
+  const peers = new Map(otherFlows.map((flow) => [flow.id, flow]));
+  return flows.map((flow) => {
+    const peer = peers.get(flow.id);
+    const peerSteps = peer && new Map(comparableSteps(peer).map((step, i) => [peer.steps[i].id, step]));
+    const steps = comparableSteps(flow);
+    return {
+      ...flow,
+      steps: flow.steps.map(({ change, ...step }, index) => {
+        const previous = peerSteps?.get(step.id);
+        const kind = previous ? "changed" : before ? "removed" : "added";
+        if (previous && JSON.stringify(previous) === JSON.stringify(steps[index])) return step;
+        const note = change ?? peer?.steps.find((item) => item.id === step.id)?.change;
+        return { ...step, change: note?.kind === kind ? note : { kind } };
+      }),
+    };
+  });
+}
+
 export function renderMap(map, template) {
   validateMap(map);
+  if (map.baseFlows) {
+    map = { ...map, flows: markChanges(map.flows, map.baseFlows, false), baseFlows: markChanges(map.baseFlows, map.flows, true) };
+  }
   // Escape HTML-significant characters before embedding JSON in a script element.
   const data = JSON.stringify(map).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e").replaceAll("&", "\\u0026");
   return template.replace("<!-- MAP_JSON -->", () => data);

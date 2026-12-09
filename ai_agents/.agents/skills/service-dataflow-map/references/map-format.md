@@ -7,7 +7,8 @@ The renderer reads one JSON file and writes one HTML file. The HTML contains its
 | `version` | Integer `1`. |
 | `title`, `description` | Page title and optional scope or outcome. |
 | `revisions` | Optional list of `{ "label": "name", "base": "commit", "head": "commit" }` records. Use resolved commit IDs when possible. |
-| `flows` | One or more flow objects. |
+| `flows` | Flow objects for a standalone map or the After snapshot of a comparison. |
+| `baseFlows` | Optional flow objects for Before. Its presence turns on revision switching. One snapshot can be empty if all mapped flows were added or removed. Each snapshot resolves its own edges. |
 | Flow | `id`, `title`, `summary`, `entry`, and a nonempty `steps` array. |
 | Entry | `kind`, `label`, and `client`. Kinds are `http`, `rpc`, `schedule`, `event`, `cli`, and `other`. A scheduler or queue can be the client. |
 | Step | `id` and `title`. All fields in the next table are optional. |
@@ -27,4 +28,4 @@ IDs use lowercase ASCII letters, digits, and hyphens, starting with a letter or 
 
 Use an explicit `next` edge to show a loop or branch. The list shows all mapped steps and the edge buttons let readers follow a branch. The URL fragment stores flow, step, view, and the review filter, so readers can reopen the same view. An illustrative field value should say that it is an example. An unknown field should say what evidence is missing.
 
-On review updates, change the existing map where the source changed. Preserve unaffected IDs, order, and labels. Use `change.before` and `change.after` to state exactly what differs. If the change alters topology, keep the removed steps labelled and explain the difference. The renderer displays one evidence map with a change overlay. Use separate labelled flows when readers need to traverse two materially different execution paths.
+For a standalone system, supply `flows` alone. For a review, supply both snapshots. Reuse IDs for the same conceptual step in both. Put steps, edges, and source evidence only in the snapshots in which they apply. The renderer compares matched steps, including their effective outgoing edges. It marks additions on After, removals on Before, and changed steps on both. Optional `change` text explains a computed change. Evidence links are displayed from the active snapshot and do not affect change detection. A shared step stays selected during a revision switch. If it is absent, the page reports that and shows the first available step in the same flow. The URL fragment preserves the selected revision. Older maps with `change` labels and no `baseFlows` still have a single view with change labels.
