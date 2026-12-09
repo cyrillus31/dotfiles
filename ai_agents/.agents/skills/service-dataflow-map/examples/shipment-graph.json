@@ -1,0 +1,270 @@
+{
+  "version": 2,
+  "title": "Shipment requests",
+  "description": "Illustrative comparison of a direct carrier call and a saved shipment job.",
+  "revisions": [
+    {
+      "label": "Illustrative checkout",
+      "base": "direct call",
+      "head": "durable queue"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "ship-order",
+      "title": "Send an order to the carrier",
+      "goal": "Submit example-order-17 and receive proof that the system recorded the request.",
+      "graph": "shipment",
+      "sequence": [
+        {
+          "question": "Who starts the shipment?",
+          "answer": "The checkout browser sends example-order-17 to Checkout API.",
+          "node": "browser"
+        },
+        {
+          "question": "When can the API reply?",
+          "answer": "The API saves a job in Postgres, then returns its ID to the browser.",
+          "node": "post-shipment"
+        },
+        {
+          "question": "Who sends the shipment?",
+          "answer": "The dispatch worker claims the job and calls the carrier.",
+          "node": "dispatch-worker"
+        }
+      ]
+    }
+  ],
+  "graphs": {
+    "shipment": {
+      "nodes": [
+        {
+          "id": "browser",
+          "label": "Checkout browser",
+          "kind": "client"
+        },
+        {
+          "id": "checkout-api",
+          "label": "Checkout API",
+          "kind": "service"
+        },
+        {
+          "id": "post-shipment",
+          "label": "POST /shipments",
+          "kind": "endpoint",
+          "parent": "checkout-api",
+          "detail": "create-shipment"
+        },
+        {
+          "id": "checkout-db",
+          "label": "Checkout Postgres",
+          "kind": "database"
+        },
+        {
+          "id": "dispatch-worker",
+          "label": "Dispatch worker",
+          "kind": "worker"
+        },
+        {
+          "id": "carrier",
+          "label": "Carrier API",
+          "kind": "external"
+        }
+      ],
+      "edges": [
+        {
+          "id": "submit",
+          "from": "browser",
+          "to": "post-shipment",
+          "label": "Submit shipment",
+          "request": {
+            "format": "JSON",
+            "text": "{\"order_id\":\"example-order-17\"}"
+          },
+          "response": {
+            "format": "JSON · 202",
+            "text": "{\"shipment_job_id\":\"example-job-42\"}"
+          }
+        },
+        {
+          "id": "save-job",
+          "from": "post-shipment",
+          "to": "checkout-db",
+          "label": "Save the shipment job"
+        },
+        {
+          "id": "claim",
+          "from": "dispatch-worker",
+          "to": "checkout-db",
+          "label": "Claim a pending job"
+        },
+        {
+          "id": "dispatch",
+          "from": "dispatch-worker",
+          "to": "carrier",
+          "label": "Send the shipment to the carrier",
+          "request": {
+            "format": "JSON",
+            "text": "{\"order_id\":\"example-order-17\"}"
+          }
+        }
+      ]
+    },
+    "create-shipment": {
+      "nodes": [
+        {
+          "id": "handler",
+          "label": "create_shipment",
+          "kind": "handler",
+          "detail": "enqueue-code"
+        },
+        {
+          "id": "jobs",
+          "label": "shipment_jobs",
+          "kind": "queue",
+          "schema": {
+            "format": "Postgres row",
+            "text": "{id: \"example-job-42\", order_id: \"example-order-17\", state: \"pending\"}"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "insert",
+          "from": "handler",
+          "to": "jobs",
+          "label": "Insert a pending job"
+        }
+      ]
+    },
+    "enqueue-code": {
+      "nodes": [
+        {
+          "id": "build",
+          "label": "Build a pending job",
+          "kind": "transform",
+          "code": {
+            "language": "Python",
+            "source": "job = ShipmentJob(order_id=body.order_id, state=\"pending\")",
+            "why": "The worker selects jobs with a pending state."
+          }
+        },
+        {
+          "id": "commit",
+          "label": "Commit before replying",
+          "kind": "transform",
+          "code": {
+            "language": "Python",
+            "source": "session.add(job)\nsession.commit()",
+            "why": "A successful response means the worker can find the saved job."
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "persist-row",
+          "from": "build",
+          "to": "commit",
+          "label": "Pass the new job to the database session"
+        }
+      ]
+    }
+  },
+  "base": {
+    "scenarios": [
+      {
+        "id": "ship-order",
+        "title": "Send an order to the carrier",
+        "goal": "Submit example-order-17 and wait for the carrier to accept it.",
+        "graph": "shipment",
+        "sequence": [
+          {
+            "question": "Who starts the shipment?",
+            "answer": "The checkout browser sends example-order-17 to Checkout API.",
+            "node": "browser"
+          },
+          {
+            "question": "When can the API reply?",
+            "answer": "The API waits for the carrier to accept the shipment before it returns a shipment ID.",
+            "node": "post-shipment"
+          }
+        ]
+      }
+    ],
+    "graphs": {
+      "shipment": {
+        "nodes": [
+          {
+            "id": "browser",
+            "label": "Checkout browser",
+            "kind": "client"
+          },
+          {
+            "id": "checkout-api",
+            "label": "Checkout API",
+            "kind": "service"
+          },
+          {
+            "id": "post-shipment",
+            "label": "POST /shipments",
+            "kind": "endpoint",
+            "parent": "checkout-api",
+            "detail": "create-shipment"
+          },
+          {
+            "id": "carrier",
+            "label": "Carrier API",
+            "kind": "external"
+          }
+        ],
+        "edges": [
+          {
+            "id": "submit",
+            "from": "browser",
+            "to": "post-shipment",
+            "label": "Submit shipment",
+            "request": {
+              "format": "JSON",
+              "text": "{\"order_id\":\"example-order-17\"}"
+            },
+            "response": {
+              "format": "JSON · 201",
+              "text": "{\"shipment_id\":\"example-carrier-19\"}"
+            }
+          },
+          {
+            "id": "call-carrier",
+            "from": "post-shipment",
+            "to": "carrier",
+            "label": "Call the carrier while the browser waits",
+            "request": {
+              "format": "JSON",
+              "text": "{\"order_id\":\"example-order-17\"}"
+            }
+          }
+        ]
+      },
+      "create-shipment": {
+        "nodes": [
+          {
+            "id": "handler",
+            "label": "create_shipment",
+            "kind": "handler"
+          },
+          {
+            "id": "carrier",
+            "label": "Carrier API",
+            "kind": "external"
+          }
+        ],
+        "edges": [
+          {
+            "id": "direct",
+            "from": "handler",
+            "to": "carrier",
+            "label": "Send the shipment"
+          }
+        ]
+      }
+    }
+  }
+}

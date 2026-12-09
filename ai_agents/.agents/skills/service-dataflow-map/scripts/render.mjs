@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { renderGraphMap } from "./graph-format.mjs";
 
 const entryKinds = ["http", "schedule", "event", "cli", "rpc", "other"];
 const viewFields = {
@@ -176,11 +177,11 @@ async function main() {
   if (!input || !output || extra.length || resolve(input) === resolve(output)) {
     throw new Error("Usage: node render.mjs <map.json> <output.html> (distinct paths)");
   }
-  const [source, template] = await Promise.all([
-    readFile(input, "utf8"),
-    readFile(new URL("../assets/map.html", import.meta.url), "utf8"),
-  ]);
-  await writeFile(output, renderMap(JSON.parse(source), template), "utf8");
+  const map = JSON.parse(await readFile(input, "utf8"));
+  const page = map?.version === 2
+    ? await renderGraphMap(map)
+    : renderMap(map, await readFile(new URL("../assets/map.html", import.meta.url), "utf8"));
+  await writeFile(output, page, "utf8");
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

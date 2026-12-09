@@ -1,36 +1,26 @@
 ---
 name: service-dataflow-map
-description: Map an existing service or compare how it works before and after a merge request. Build an interactive browser map from endpoints and background triggers. Switch between Network, Data, Code, and optional Business views. In review mode, switch between the actual base and head paths and highlight the changes.
+description: Create an interactive, source-backed system map or merge request comparison. Start from a user task, follow network calls between grouped service endpoints, then open handlers, storage, and code at the same point in the sequence. Use when someone asks for a visual system walkthrough, architecture map, data flow, or before-and-after review.
 ---
 
 # Service data-flow map
 
-Produce a self-contained HTML page and its editable JSON map. Start with an entry point a reader can recognise, then let them switch views while they inspect the same step. Use this workflow for a service or a bounded slice of several services. Leave comprehension checks to a walkthrough when the user also requests one.
+Build a use-case graph plus its editable JSON input. The browser page works independently of a guided walkthrough. Use the top-down structure from walkthrough and the question-and-answer sequence from sequence-construction. A reader can deepen a step without losing the rest of the sequence.
 
-## Trace the flow
+1. **Start with the outcome.** Name the person or process, the action that starts the sequence, and the visible result. Write a short numbered sequence as questions and immediate answers. Keep the same example IDs at each depth. Split independent tasks into separate use cases.
+2. **Map calls in execution order.** Group endpoint nodes by the services that own them. Show the sender, direction, operation, and the actual shape of the relevant request and response on each arrow. Use real HTTP methods, paths, gRPC names, or event channels. A scheduler, queue, or browser can start a flow. Represent it by its actual role. Show replicas as separate context with deployment evidence.
+3. **Open the operation in place.** Give an endpoint or service a detail graph for the handler that owns the next operation. Show consequential transforms, database writes and reads, queue producers and consumers, and published messages. Explain each rule in a few words. At the code level, show one transformation per node with a short excerpt, its reason, and its source address.
+4. **Verify each snapshot independently.** For existing systems map only the current snapshot. For merge requests use the actual base and head commits and preserve the same IDs where the same operations exist. Add separate nodes and edges for real additions or removals. Include consequential errors and branches at the point where the outcomes diverge. Mark unverified details at the affected operation.
+5. **Keep a large map navigable.** Use one overview and named user tasks. Keep a task's first graph to the nodes needed to explain its outcome. Link details through the owning nodes. Verify that the reader can focus on a handler or hide unrelated parts without implying that the hidden calls were removed from the system.
 
-1. Set the scope and source revisions. For an existing system, map the selected revision as `flows`. For a review, resolve the actual base and head commits for each repository. Trace the head into `flows` and the base independently into `baseFlows`. Verify entry points, links, and evidence in each snapshot. Omit an entry point from a snapshot when the source establishes that it is absent. Use a note for an unverified detail.
-2. List the relevant clients and entry points. Include browsers, other services, jobs, webhooks, or queue consumers when the source shows that they start work. Use exact HTTP methods and route paths, RPC names, command names, or worker triggers.
-3. Follow one named outcome per flow. Keep the same actors, identifiers, example values, and sequence through all views. Map the success path and any consequential branch that the evidence supports, such as a retry, validation failure, or dropped event. Record a real operating limit only when it explains the flow.
-4. For each step, distinguish the process boundary from an in-process call. Include direction, protocol, and whether the caller waits. State what crosses the boundary and what the receiving component returns or stores. At a database or queue, name the owner, record or table, fields, and read or write. Use labelled illustrative values and omit credentials. Name the handler or function and cite its source. Use **Business** for relevant decision rules and extend that view only where another rule explains a user outcome.
-5. Reuse stable IDs for the same flow and step on later edits. Keep branch edges explicit and link related flows at their real handoff. Record missing evidence in the relevant detail or omit that view for the step. A missing view means the map has no verified detail at that level.
+Read [the graph format](references/graph-format.md) and use [the shipment graph](examples/shipment-graph.json) as a small comparison example. See [tooling and sources](references/tooling.md) for layout and protocol conventions.
 
-### Locate entry points
+Use OpenAPI for HTTP entry points, Protobuf for RPC schemas, and AsyncAPI for messages when the project provides specifications. Confirm routes, mounts, clients, workers, and storage in source. For a local OpenAPI or Swagger JSON file, `node <skill>/scripts/openapi-inventory.mjs <spec.json>` lists declared HTTP operations. It does not resolve references or infer calls. For Python, read the relevant FastAPI or Flask registrations. For Go, check router mounts, generated registration, and the server implementation. If the project supplies traces, distinguish observed calls from source-only paths.
 
-Start from sources already available. For Python, use OpenAPI, FastAPI or Flask route declarations, and router inclusion or mounts to establish the full path. For Go, use protobuf services and HTTP annotations or the `net/http`, router, or RPC server registrations. `go doc` and `go list` can locate types and package owners in the existing checkout. Use route inventories as partial lists of entry points. Verify dynamic registration, downstream calls, and job order in the handler, clients, workers, and storage code.
-
-For a supplied local OpenAPI or Swagger JSON file, the optional inventory command lists its declared operations and reports path items with references. Resolve the references and trace the flow separately. Use a JSON export already supplied or generated by the repository's documented tools. Prefer static route inspection when application imports can have side effects.
+Render with Node.js 22 or later:
 
 ```sh
-node <skill>/scripts/openapi-inventory.mjs <spec.json>
+node <skill>/scripts/render.mjs map.json index.html
 ```
 
-## Build and verify
-
-Read [the map format](references/map-format.md). Use [the sample map](examples/shipment-map.json) as a small example. Create `map.json` in the user's requested output location. Generate the offline page with Node.js 22 or later.
-
-```sh
-node <skill>/scripts/render.mjs map.json map.html
-```
-
-Confirm that the renderer accepts the map. Compare a second render when test evidence for deterministic delivery matters. Open the output locally and follow an entry point through Network, Data, and Code. For a review, switch Before and After on a shared step and on a step or entry point that exists only on one side. Check the visible edges and evidence in each revision. Exercise a branch, a connected-flow link, and any change filter. Compare at least one endpoint, one storage operation, and each consequential change against cited sources. Report which behaviour was verified in source, in the browser, or at runtime. Publish the map only when the user requests publication.
+The renderer accepts [legacy version 1 maps](references/map-format.md). For new maps use version 2. Open the result and check the use-case start, an edge's wire contract, a nested graph, focus and visibility controls, and the return to the same step. For reviews, check Before, After, and Diff against the matching sources. Keep private diagrams local unless the user authorizes a specific publication destination.
