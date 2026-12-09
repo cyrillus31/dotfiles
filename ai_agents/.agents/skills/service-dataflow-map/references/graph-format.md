@@ -1,15 +1,32 @@
 # Interactive graph format
 
-Supply one JSON map with `version: 2`, a `title`, an optional `description`, and one or more use cases in `scenarios`. `graphs` maps graph IDs to graph data. For review mode, put the previous `{scenarios, graphs}` under `base`. The top-level entries describe the current revision. Use `revisions` to display exact comparisons as a list of `{label, base, head}`.
+## What files describe a map?
+
+Use a `map.json` manifest with `version: 2`, a `title`, a `problem` question, and an optional `description` that answers it. Put use cases in `scenarios`. Set `graphs` to a map from graph IDs to graph data. Each scenario or graph can be a JSON object or a relative path to a JSON file in the manifest folder. For a review, put the previous `{scenarios, graphs}` under `base`. Use `revisions` to display exact comparisons as a list of `{label, base, head}`.
+
+```text
+map-folder/
+  map.json
+  after/cases/ship-order.json
+  after/graphs/shipment.json
+  before/cases/ship-order.json
+  before/graphs/shipment.json
+```
+
+In this example, set `scenarios` to `["after/cases/ship-order.json"]` and `graphs` to `{"shipment":"after/graphs/shipment.json"}`. Use the corresponding `before/` files under `base`. Edit a case to change its teaching sequence. Edit a graph to add or remove nodes and edges. Run the renderer again and refresh the page.
+
+## What does each object describe?
 
 | Object | Fields |
 | --- | --- |
-| Scenario | `id`, `title`, `goal`, `graph`, and `sequence` |
-| Sequence item | `question` and `answer`. Optional `node` highlights a node in the scenario graph. |
-| Graph | `nodes` and directed `edges` |
-| Node | `id`, `label`, and `kind`. Optional `parent` groups the node inside another node in the same graph. Optional `detail` opens another graph. |
+| Scenario | `id`, `title`, `goal`, `graph`, and `sequence`. `problem` states the user task as a question. |
+| Sequence item | `question` and `answer`. Optional `node` highlights a node in the current graph. Optional `path` selects one path ID at a shared node. Set `drill: false` when a later step teaches the same detail. Optional `check` has a `question`, a list of `choices`, and an `answer` that exactly matches one choice. |
+| Graph | `nodes` and directed `edges`. A detail graph can have a `problem` question, `description`, and its own `sequence`. |
+| Node | `id`, `label`, and `kind`. Optional `problem` is the question answered by the inspector. `parent` groups nodes. `detail` opens another graph. `paths` lists the path IDs that include this node. |
 | Node evidence | Optional `description`, `evidence` entries with `label` and optional HTTP(S) `url`, `schema` with `format` and `text`, and `code` with `language`, `source`, and `why`. |
-| Edge | `id`, `from`, `to`, and `label`. Optional `step` gives the number of its question in the use-case sequence. Set it when a node receives calls from several steps. Optional `request` and `response` each have `format` and `text`. Use the same fields for async message or database transfer evidence and state which interaction it is. |
+| Edge | `id`, `from`, `to`, and `label`. Optional `problem` asks what the call does. Optional `step` gives the number of its question in the use-case sequence. Optional `request` and `response` each have `format` and `text`. Use the same fields for async messages and database transfers. |
+
+The walkthrough starts with the use case's `sequence`. All levels follows each root question and its selected detail path before continuing. A single-level walkthrough shows only questions at that depth. Use a stable path ID such as `save-shipment` on the endpoint, its handler, the write operation, and the result on that path. In a shared detail graph, tag the nodes on each path. This limits the walkthrough to that path and dims unrelated nodes. Use `drill: false` on a step that introduces work explained in detail at a later step.
 
 Node kinds are `service`, `client`, `endpoint`, `worker`, `database`, `queue`, `topic`, `handler`, `transform`, `replica`, and `external`. An HTTP endpoint is one operation such as `POST /shipments`. Use distinct nodes for timers, workers, topics, and databases. A node of kind `service` groups the operations it owns.
 

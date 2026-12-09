@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { renderGraphMap } from "./graph-format.mjs";
+import { readMapInput } from "./graph-input.mjs";
 
 const entryKinds = ["http", "schedule", "event", "cli", "rpc", "other"];
 const viewFields = {
@@ -177,7 +178,7 @@ async function main() {
   if (!input || !output || extra.length || resolve(input) === resolve(output)) {
     throw new Error("Usage: node render.mjs <map.json> <output.html> (distinct paths)");
   }
-  const map = JSON.parse(await readFile(input, "utf8"));
+  const map = await readMapInput(input);
   const page = map?.version === 2
     ? await renderGraphMap(map)
     : renderMap(map, await readFile(new URL("../assets/map.html", import.meta.url), "utf8"));

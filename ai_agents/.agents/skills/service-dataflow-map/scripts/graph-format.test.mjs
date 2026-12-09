@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { renderGraphMap, validateGraphMap } from "./graph-format.mjs";
+import { readMapInput } from "./graph-input.mjs";
 
 const example = JSON.parse(await readFile(new URL("../examples/shipment-graph.json", import.meta.url), "utf8"));
+const tourSource = await readFile(new URL("../assets/graph/tour.js", import.meta.url), "utf8");
+const planWalkthrough = runInNewContext(tourSource + "\nplanWalkthrough");
 
 test("the review renders both snapshots without external resources", async () => {
   const page = await renderGraphMap(example);
@@ -40,4 +46,55 @@ test("service grouping refuses parent cycles", () => {
   const map = structuredClone(example);
   map.graphs.shipment.nodes[1].parent = "post-shipment";
   assert.throws(() => validateGraphMap(map), /cyclic parent relationship/);
+});
+
+test("a split map produces the same page and reflects an edited graph", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "service-map-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await mkdir(join(folder, "after"));
+  const graphFile = join(folder, "after", "shipment.json");
+  const caseFile = join(folder, "after", "ship-order.json");
+  const oldCaseFile = join(folder, "ship-order-before.json");
+  const manifest = structuredClone(example);
+  manifest.scenarios = ["after/ship-order.json"];
+  manifest.graphs.shipment = "after/shipment.json";
+  manifest.base.scenarios = ["ship-order-before.json"];
+  await Promise.all([
+    writeFile(graphFile, JSON.stringify(example.graphs.shipment)),
+    writeFile(caseFile, JSON.stringify(example.scenarios[0])),
+    writeFile(oldCaseFile, JSON.stringify(example.base.scenarios[0])),
+    writeFile(join(folder, "map.json"), JSON.stringify(manifest)),
+  ]);
+  const page = await renderGraphMap(await readMapInput(folder));
+  assert.equal(page, await renderGraphMap(example));
+  const graph = structuredClone(example.graphs.shipment);
+  graph.edges.pop();
+  await writeFile(graphFile, JSON.stringify(graph));
+  const updated = await readMapInput(folder);
+  assert.equal(updated.graphs.shipment.edges.length, example.graphs.shipment.edges.length - 1);
+  assert.notEqual(await renderGraphMap(updated), page);
+});
+
+test("the guided path keeps nested stops with their network step and respects the selected level", async () => {
+  const scenario = example.scenarios[0];
+  const kinds = (level) => Array.from(planWalkthrough(scenario, example.graphs, level), (stop) => stop.kind);
+  assert.deepEqual(kinds("all"), ["network", "network", "data", "code", "code", "data", "network"]);
+  assert.deepEqual(kinds("network"), ["network", "network", "network"]);
+  assert.deepEqual(kinds("data"), ["data", "data"]);
+  const [code] = planWalkthrough(scenario, example.graphs, "code");
+  assert.equal(code.rootStep, 1);
+  assert.deepEqual(Array.from(code.path), ["post-shipment", "handler"]);
+  assert.equal(planWalkthrough(example.base.scenarios[0], example.base.graphs, "code").length, 0);
+});
+
+test("the guided path visits each route into a shared detail graph", () => {
+  const { scenarios: [scenario], graphs } = structuredClone(example);
+  const persist = scenario.sequence[1];
+  scenario.sequence.push({ ...persist, path: "audit-job" });
+  scenario.sequence.push({ ...persist, drill: false });
+  graphs["create-shipment"].nodes.push({ id: "audit", paths: ["audit-job"] });
+  graphs["create-shipment"].sequence.push({ node: "audit", path: "audit-job" });
+  const stops = planWalkthrough(scenario, graphs, "data");
+  assert.deepEqual(Array.from(stops, (stop) => [stop.rootStep, stop.node, stop.focusPath]),
+    [[1, "handler", "save-job"], [1, "jobs", "save-job"], [3, "audit", "audit-job"]]);
 });

@@ -1,6 +1,7 @@
 {
   "version": 2,
   "title": "Shipment requests",
+  "problem": "How can a shopper see that the checkout system recorded their shipment request?",
   "description": "Illustrative comparison of a direct carrier call and a saved shipment job.",
   "revisions": [
     {
@@ -13,6 +14,7 @@
     {
       "id": "ship-order",
       "title": "Send an order to the carrier",
+      "problem": "How can you submit an order for shipment and get a reference for the request?",
       "goal": "Submit example-order-17 and receive proof that the system recorded the request.",
       "graph": "shipment",
       "sequence": [
@@ -24,7 +26,8 @@
         {
           "question": "When can the API reply?",
           "answer": "The API saves a job in Postgres, then returns its ID to the browser.",
-          "node": "post-shipment"
+          "node": "post-shipment",
+          "path": "save-job"
         },
         {
           "question": "Who sends the shipment?",
@@ -39,6 +42,7 @@
       "nodes": [
         {
           "id": "browser",
+          "paths": ["save-job"],
           "label": "Checkout browser",
           "kind": "client"
         },
@@ -49,6 +53,7 @@
         },
         {
           "id": "post-shipment",
+          "paths": ["save-job"],
           "label": "POST /shipments",
           "kind": "endpoint",
           "parent": "checkout-api",
@@ -56,6 +61,7 @@
         },
         {
           "id": "checkout-db",
+          "paths": ["save-job"],
           "label": "Checkout Postgres",
           "kind": "database"
         },
@@ -110,15 +116,35 @@
       ]
     },
     "create-shipment": {
+      "problem": "How does the checkout API record the request before it replies?",
+      "sequence": [
+        {
+          "node": "handler",
+          "question": "Which part of the checkout API receives the order ID?",
+          "answer": "The create_shipment handler receives the order ID example-order-17."
+        },
+        {
+          "node": "jobs",
+          "question": "What can the dispatch worker read after the API replies?",
+          "answer": "Postgres stores example-job-42 with order ID example-order-17 and state pending.",
+          "check": {
+            "question": "Which ID identifies the saved job?",
+            "choices": ["example-job-42", "example-order-17"],
+            "answer": "example-job-42"
+          }
+        }
+      ],
       "nodes": [
         {
           "id": "handler",
+          "paths": ["save-job"],
           "label": "create_shipment",
           "kind": "handler",
           "detail": "enqueue-code"
         },
         {
           "id": "jobs",
+          "paths": ["save-job"],
           "label": "shipment_jobs",
           "kind": "queue",
           "schema": {
@@ -137,9 +163,23 @@
       ]
     },
     "enqueue-code": {
+      "problem": "How does the handler create a row the worker can claim?",
+      "sequence": [
+        {
+          "node": "build",
+          "question": "Which fields go into the new job?",
+          "answer": "The handler copies the order ID from the request and sets state to pending."
+        },
+        {
+          "node": "commit",
+          "question": "When does the handler make the job available to the worker?",
+          "answer": "The handler commits the row to Postgres before it returns the job ID."
+        }
+      ],
       "nodes": [
         {
           "id": "build",
+          "paths": ["save-job"],
           "label": "Build a pending job",
           "kind": "transform",
           "code": {
@@ -150,6 +190,7 @@
         },
         {
           "id": "commit",
+          "paths": ["save-job"],
           "label": "Commit before replying",
           "kind": "transform",
           "code": {
@@ -174,6 +215,7 @@
       {
         "id": "ship-order",
         "title": "Send an order to the carrier",
+        "problem": "How can you submit an order for shipment and get a reference for the request?",
         "goal": "Submit example-order-17 and wait for the carrier to accept it.",
         "graph": "shipment",
         "sequence": [
@@ -244,6 +286,19 @@
         ]
       },
       "create-shipment": {
+        "problem": "What does the checkout API wait for before it replies?",
+        "sequence": [
+          {
+            "node": "handler",
+            "question": "Who sends the request to the carrier?",
+            "answer": "The create_shipment handler sends the order to the carrier API."
+          },
+          {
+            "node": "carrier",
+            "question": "Which ID can the API return to the browser?",
+            "answer": "The carrier accepts the shipment and returns its ID, example-carrier-19."
+          }
+        ],
         "nodes": [
           {
             "id": "handler",

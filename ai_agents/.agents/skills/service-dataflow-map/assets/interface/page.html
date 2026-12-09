@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Service data flow</title>
+<style>/* GRAPH_STYLES */</style>
+</head>
+<body>
+<header class="top">
+  <h1 id="title">Service data flow</h1>
+  <h2 id="problem"></h2>
+  <p id="intro" hidden></p>
+  <details id="revisions" class="revisions" hidden><summary>Compared revisions</summary><ul></ul></details>
+</header>
+<div class="layout">
+  <nav class="scenarios" aria-label="Use cases"><h2>Use cases</h2><div id="scenarios"></div></nav>
+  <main class="work">
+    <h2 id="scenario-title"></h2>
+    <p id="case-problem" class="question"></p>
+    <p id="goal"></p>
+    <div class="toolbar">
+      <div class="row">
+        <button id="back" type="button" hidden>← Back</button>
+        <nav id="breadcrumbs" class="row breadcrumbs" aria-label="Graph depth"></nav>
+      </div>
+      <div id="modes" class="row" role="group" aria-label="Revision" hidden></div>
+    </div>
+    <p id="status" role="status" hidden></p>
+    <div id="level-intro" hidden><h3></h3><p></p></div>
+    <div class="waypoint">
+      <div aria-live="polite"><p id="position"></p><p id="current-question" hidden></p></div>
+      <details id="recap"><summary>Picture so far</summary><div></div></details>
+    </div>
+    <section id="guide" aria-label="Walkthrough">
+      <div class="row">
+        <label for="guide-level">Walkthrough level</label>
+        <select id="guide-level"><option value="network">Network</option><option value="data">Data and handlers</option><option value="code">Code</option><option value="all">All levels</option></select>
+        <button id="guide-start" type="button">Start walkthrough</button>
+      </div>
+      <div id="guide-step" hidden></div>
+    </section>
+    <div id="board" class="board">
+      <div class="canvas-wrap">
+        <div id="canvas" aria-label="Interactive system graph"></div>
+        <div class="canvas-foot">
+          <div id="legend" aria-label="Graph legend"></div>
+          <div class="row" role="group" aria-label="Graph view">
+            <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+            <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+            <button id="fit" type="button">Fit graph</button>
+            <button id="focus" type="button" aria-pressed="false">Focus selection</button>
+          </div>
+        </div>
+      </div>
+      <div class="side">
+        <details class="sequence" id="sequence" open><summary>What happens, in order?</summary><ol></ol></details>
+        <aside class="inspector" tabindex="-1" aria-label="Selection details">
+          <label class="selection" for="selection"><span class="tool-label">Select a node or call</span><br><select id="selection"></select></label>
+          <div id="inspector"></div>
+        </aside>
+      </div>
+    </div>
+    <details id="filters"><summary>Show or hide parts</summary><div id="filter-list"></div></details>
+  </main>
+</div>
+<script id="graph-data" type="application/json"><!-- GRAPH_DATA --></script>
+<script>/* CYTOSCAPE_BUNDLE */</script>
+<script>/* TOUR_SCRIPT */</script>
+<script>/* GRAPH_SCRIPT */</script>
+</body>
+</html>

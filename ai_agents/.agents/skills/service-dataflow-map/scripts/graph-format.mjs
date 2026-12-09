@@ -63,6 +63,7 @@ function validateGraph(graph, path, graphIds) {
   record(graph, path);
   list(graph.nodes, `${path}.nodes`);
   list(graph.edges, `${path}.edges`);
+  optionalText(graph.problem, `${path}.problem`);
   const nodeIds = new Set();
   const parents = new Map();
   for (const [index, node] of graph.nodes.entries()) {
@@ -71,6 +72,11 @@ function validateGraph(graph, path, graphIds) {
     id(node.id, `${where}.id`, nodeIds);
     check(kinds.has(node.kind), `${where}.kind`, `unknown node kind ${node.kind}`);
     optionalText(node.description, `${where}.description`);
+    optionalText(node.problem, `${where}.problem`);
+    if (node.paths !== undefined) {
+      list(node.paths, `${where}.paths`);
+      for (const value of node.paths) text(value, `${where}.paths`);
+    }
     if (node.parent !== undefined) parents.set(node.id, node.parent);
     if (node.detail !== undefined) reference(node.detail, graphIds, `${where}.detail`);
     if (node.code !== undefined) named(node.code, `${where}.code`, ["language", "source", "why"]);
@@ -89,12 +95,34 @@ function validateGraph(graph, path, graphIds) {
   for (const [index, edge] of graph.edges.entries()) {
     const where = `${path}.edges[${index}]`;
     named(edge, where, ["label"]);
+    optionalText(edge.problem, `${where}.problem`);
     id(edge.id, `${where}.id`, usedIds);
     reference(edge.from, nodeIds, `${where}.from`);
     reference(edge.to, nodeIds, `${where}.to`);
     if (edge.step !== undefined) check(Number.isSafeInteger(edge.step) && edge.step > 0, `${where}.step`, "expected a positive sequence number");
     payload(edge.request, `${where}.request`);
     payload(edge.response, `${where}.response`);
+  }
+  if (graph.sequence !== undefined) validateSequence(graph.sequence, `${path}.sequence`, nodeIds);
+}
+
+function validateSequence(sequence, path, nodeIds) {
+  list(sequence, path);
+  check(sequence.length, path, "expected at least one step");
+  for (const [index, step] of sequence.entries()) {
+    const where = `${path}[${index}]`;
+    named(step, where, ["question", "answer"]);
+    optionalText(step.path, `${where}.path`);
+    if (step.drill !== undefined) check(typeof step.drill === "boolean", `${where}.drill`, "expected a boolean");
+    if (step.node !== undefined) reference(step.node, nodeIds, `${where}.node`);
+    if (step.check !== undefined) {
+      named(step.check, `${where}.check`, ["question", "answer"]);
+      list(step.check.choices, `${where}.check.choices`);
+      check(step.check.choices.length >= 2 && new Set(step.check.choices).size === step.check.choices.length,
+        `${where}.check.choices`, "provide at least two distinct options");
+      for (const choice of step.check.choices) text(choice, `${where}.check.choices`);
+      check(step.check.choices.includes(step.check.answer), `${where}.check.answer`, "must match a choice");
+    }
   }
 }
 
@@ -113,16 +141,11 @@ function validateSnapshot(snapshot, root) {
     named(scenario, where, ["title", "goal"]);
     id(scenario.id, `${where}.id`, scenarioIds);
     reference(scenario.graph, graphIds, `${where}.graph`);
-    list(scenario.sequence, `${where}.sequence`);
-    check(scenario.sequence.length, `${where}.sequence`, "expected at least one step");
+    optionalText(scenario.problem, `${where}.problem`);
     const graphNodes = new Set(snapshot.graphs[scenario.graph].nodes.map((node) => node.id));
+    validateSequence(scenario.sequence, `${where}.sequence`, graphNodes);
     for (const edge of snapshot.graphs[scenario.graph].edges) {
       if (edge.step !== undefined) check(edge.step <= scenario.sequence.length, `${where}.graph.${edge.id}.step`, "no matching sequence step");
-    }
-    for (const [number, step] of scenario.sequence.entries()) {
-      const position = `${where}.sequence[${number}]`;
-      named(step, position, ["question", "answer"]);
-      if (step.node !== undefined) reference(step.node, graphNodes, `${position}.node`);
     }
   }
 }
@@ -131,6 +154,7 @@ export function validateGraphMap(map) {
   named(map, "map", ["title"]);
   check(map.version === 2, "map.version", "expected version 2");
   optionalText(map.description, "map.description");
+  optionalText(map.problem, "map.problem");
   if (map.revisions !== undefined) {
     list(map.revisions, "map.revisions");
     for (const [i, revision] of map.revisions.entries()) named(revision, `map.revisions[${i}]`, ["label", "base", "head"]);
@@ -170,13 +194,15 @@ export function validateGraphMap(map) {
 
 export async function renderGraphMap(map) {
   validateGraphMap(map);
-  const [template, library, script] = await Promise.all([
-    "graph.html", "vendor/cytoscape-3.35.1.min.js", "graph.js",
+  const [template, library, script, styles, tour] = await Promise.all([
+    "interface/page.html", "vendor/cytoscape-3.35.1.min.js", "graph/viewer.js", "interface/theme.css", "graph/tour.js",
   ].map((name) => readFile(new URL(`../assets/${name}`, import.meta.url), "utf8")));
   const data = JSON.stringify(map).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e").replaceAll("&", "\\u0026");
-  return template.replace(/<!-- GRAPH_DATA -->|\/\* CYTOSCAPE_BUNDLE \*\/|\/\* GRAPH_SCRIPT \*\//g, (marker) => ({
+  return template.replace(/<!-- GRAPH_DATA -->|\/\* (?:CYTOSCAPE_BUNDLE|GRAPH_SCRIPT|GRAPH_STYLES|TOUR_SCRIPT) \*\//g, (marker) => ({
     "<!-- GRAPH_DATA -->": data,
     "/* CYTOSCAPE_BUNDLE */": library,
     "/* GRAPH_SCRIPT */": script,
+    "/* GRAPH_STYLES */": styles,
+    "/* TOUR_SCRIPT */": tour,
   })[marker]);
 }

@@ -17,7 +17,12 @@
     ? initial.get("case") : (map.scenarios[0] ?? scenarioList[0])?.id;
   let trail = (initial.get("path") ?? "").split("/").filter(Boolean);
   let selection = initial.get("select") || null;
+  let sequenceIndex = initial.has("step") ? Number(initial.get("step")) : null;
   let focus = false;
+  let focusPaths = [];
+  let tour;
+  const drillHistory = [];
+  const draggedByGraph = new Map();
   let visibleGraph;
   let graphId;
   let graphDepth = 0;
@@ -43,7 +48,8 @@
     if (Array.isArray(value)) return value.map(stable);
     if (value && typeof value === "object") {
       return Object.fromEntries(Object.keys(value).sort()
-        .filter((key) => key !== "evidence" && key !== "step").map((key) => [key, stable(value[key])]));
+        .filter((key) => !["evidence", "step", "problem", "paths"].includes(key))
+        .map((key) => [key, stable(value[key])]));
     }
     return value;
   }
@@ -112,21 +118,37 @@
     const fragment = new URLSearchParams({ case: scenarioId ?? "", view: mode });
     if (trail.length) fragment.set("path", trail.join("/"));
     if (selection) fragment.set("select", selection);
+    if (sequenceIndex !== null) fragment.set("step", sequenceIndex);
     history.replaceState(null, "", "#" + fragment.toString());
   }
 
   function openDetail(nodeId) {
+    tour = undefined;
+    drillHistory.push(viewState());
+    if (!graphDepth) {
+      const index = rootIndex(scenarioFor(scenarioId));
+      sequenceIndex = index >= 0 ? index : null;
+    }
     trail = [...trail.slice(0, graphDepth), nodeId];
     selection = null;
-    focus = false;
     render();
     $("selection").focus();
   }
 
   function openDepth(depth) {
+    tour = undefined;
     selection = trail[depth] ? "n:" + trail[depth] : null;
     trail = trail.slice(0, depth);
-    focus = false;
+    drillHistory.length = Math.min(drillHistory.length, depth);
+    render();
+  }
+
+  function viewState() {
+    return { trail, selection, sequenceIndex, focus, focusPaths };
+  }
+
+  function restoreView(view) {
+    ({ trail, selection, sequenceIndex, focus, focusPaths } = view);
     render();
   }
 
@@ -134,7 +156,11 @@
     scenarioId = id;
     trail = [];
     selection = null;
+    sequenceIndex = null;
     focus = false;
+    focusPaths = [];
+    tour = undefined;
+    drillHistory.length = 0;
     render();
     $("scenarios").querySelector('[aria-current="true"]').focus();
   }
@@ -150,18 +176,21 @@
     }
     $("scenario-title").textContent = (scenario ?? scenarioList.find((item) => item.id === scenarioId))?.title ?? "";
     $("goal").textContent = scenario?.goal || "";
+    $("case-problem").textContent = scenario?.problem ?? scenario?.sequence[0]?.question ?? "";
+    $("back").hidden = !graphDepth;
     const sequence = $("sequence");
     const list = sequence.querySelector("ol");
     sequence.hidden = !scenario?.sequence?.length;
     list.replaceChildren();
-    for (const item of scenario?.sequence ?? []) {
+    for (const [index, item] of (scenario?.sequence ?? []).entries()) {
       const li = element("li");
       if (item.node) {
         const entry = button(item.question, () => {
           if (graphDepth) openDepth(0);
-          choose("n:" + item.node, true);
+          choose("n:" + item.node, true, index);
         });
         entry.dataset.sequenceNode = item.node;
+        entry.dataset.sequenceIndex = index;
         li.append(entry);
       } else {
         li.append(element("strong", item.question));
@@ -200,9 +229,10 @@
       "opacity": .54, "border-style": "dashed", "height": 43,
     } },
     { selector: "edge", style: {
-      "label": "data(display)", "width": 1.7, "curve-style": "bezier",
-      "target-arrow-shape": "triangle", "target-arrow-color": "#85b9ca", "line-color": "#7497a6",
-      "arrow-scale": 1.15, "color": "#c1daeb", "font-size": 12, "text-wrap": "wrap", "text-max-width": 140,
+      "label": "data(display)", "width": 2.2, "curve-style": "bezier",
+      "target-arrow-shape": "triangle", "target-arrow-color": "#d0f4ff", "line-color": "#8db2c2",
+      "arrow-scale": 2.15, "color": "#c1daeb", "font-size": 12, "text-wrap": "wrap", "text-max-width": 108,
+      "text-margin-y": -24,
       "text-background-color": "#101923", "text-background-opacity": .93, "text-background-padding": 3,
     } },
     ...Object.entries(colors).flatMap(([state, color]) => [
@@ -215,6 +245,8 @@
     { selector: "node.removed", style: { "border-style": "dashed" } },
     { selector: "node.selected", style: { "border-color": "#96e3f6", "border-width": 3, "opacity": 1 } },
     { selector: "edge.selected", style: { "line-color": "#96e3f6", "target-arrow-color": "#96e3f6", "width": 3, "opacity": 1 } },
+    { selector: ".out-of-focus", style: { "opacity": .19 } },
+    { selector: "node:parent.out-of-focus", style: { "opacity": .32 } },
     { selector: ".excluded", style: { "display": "none" } },
   ];
 
@@ -239,7 +271,7 @@
       const rows = Math.max(...[...lanes.values()].map((lane) => lane.length));
       return Object.fromEntries([...lanes.values()].flatMap((lane, column) =>
         lane.map((node, row) => ["n:" + node.id, {
-          x: 307 * column, y: 103 * (row + (rows - lane.length) / 2),
+          x: 335 * column, y: 103 * (row + (rows - lane.length) / 2),
         }])));
     }
     const order = new Map(sequence.map((item, index) => [item.node, index]));
@@ -277,7 +309,7 @@
       const key = group + ":" + column;
       const row = occupied.get(key) ?? 0;
       occupied.set(key, row + 1);
-      positions["n:" + node.id] = { x: 282 * column, y: 140 * laneByGroup.get(group) + 80 * row };
+      positions["n:" + node.id] = { x: 325 * column, y: 140 * laneByGroup.get(group) + 80 * row };
     }
     return positions;
   }
@@ -310,11 +342,11 @@
     network?.destroy();
     network = null;
     if (!visibleGraph) return;
-    const sequence = graphDepth === 0 ? scenario.sequence : [];
+    const sequence = graphDepth === 0 ? scenario.sequence : activeGraphs(scenario)[graphId]?.sequence ?? [];
     const order = new Map(sequence.filter((step) => step.node).map((step) => [step.node, sequence.indexOf(step) + 1]));
     const nodes = visibleGraph.nodes.map(({ item, state }) => ({
       group: "nodes",
-      data: { id: "n:" + item.id, kind: item.kind,
+      data: { id: "n:" + item.id, kind: item.kind, paths: item.paths ?? [],
         ...(item.parent ? { parent: "n:" + item.parent } : {}),
         display: displayLabel(item) + (state && state !== "same" ? "\n" + state : "") },
       classes: state ?? "",
@@ -323,12 +355,20 @@
       group: "edges", data: { id: "e:" + item.id, source: "n:" + item.from, target: "n:" + item.to,
         display: edgeDisplay(item, order, state) }, classes: state ?? "",
     }));
+    const positions = layoutPositions(visibleGraph, sequence);
+    const dragged = draggedByGraph.get(graphId) ?? new Map();
+    draggedByGraph.set(graphId, dragged);
+    for (const [id, position] of dragged) if (positions[id]) positions[id] = position;
     network = cytoscape({
       container: $("canvas"), elements: [...nodes, ...edges], style: styles,
-      layout: { name: "preset", positions: layoutPositions(visibleGraph, sequence), fit: true, padding: 35 },
-      minZoom: .15, maxZoom: 2.8, boxSelectionEnabled: false, autoungrabify: true, autounselectify: true,
+      layout: { name: "preset", positions, fit: true, padding: 35 },
+      minZoom: .15, maxZoom: 2.8, boxSelectionEnabled: false, autounselectify: true,
     });
     network.on("tap", "node, edge", (event) => choose(event.target.id()));
+    network.on("dragfree", "node", ({ target }) => {
+      target.union(target.descendants()).filter((node) => !node.isParent())
+        .forEach((node) => dragged.set(node.id(), { ...node.position() }));
+    });
   }
 
   function hiddenNodes() {
@@ -341,27 +381,39 @@
     const hidden = hiddenNodes();
     let near;
     const selected = selection && network.getElementById(selection);
-    if (focus && selected?.length) {
-      const endpoints = selected.isEdge() ? selected.connectedNodes() : selected.union(selected.descendants());
-      near = endpoints.union(endpoints.closedNeighborhood());
-      near = near.union(near.nodes().ancestors());
+    if (focus) {
+      const pathNodes = network.nodes().filter((node) => node.data("paths").some((path) => focusPaths.includes(path)));
+      if (pathNodes.length) {
+        const nodes = selected?.length ? pathNodes.union(selected.isEdge() ? selected.connectedNodes() : selected) : pathNodes;
+        const related = nodes.union(nodes.ancestors());
+        near = related.union(network.edges().filter((edge) =>
+          nodes.contains(edge.source()) && nodes.contains(edge.target())));
+      } else if (selected?.length) {
+        const endpoints = selected.isEdge() ? selected.connectedNodes() : selected.union(selected.descendants());
+        near = endpoints.closedNeighborhood().union(selected);
+        near = near.union(near.nodes().ancestors());
+      }
     }
     network.batch(() => {
       for (const node of network.nodes()) {
-        const excluded = hidden.has(node.id()) || node.ancestors().some((item) => hidden.has(item.id()))
-          || (near && !near.contains(node));
+        const reveal = tour && selected?.length && (selected.id() === node.id() || selected.ancestors().contains(node));
+        const excluded = !reveal && (hidden.has(node.id()) || node.ancestors().some((item) => hidden.has(item.id())));
         node.toggleClass("excluded", Boolean(excluded));
       }
       for (const edge of network.edges()) {
         edge.toggleClass("excluded", edge.source().hasClass("excluded") || edge.target().hasClass("excluded"));
       }
-      for (const item of network.elements()) item.toggleClass("selected", item.id() === selection);
+      for (const item of network.elements()) {
+        item.toggleClass("selected", item.id() === selection);
+        item.toggleClass("out-of-focus", Boolean(near && !near.contains(item)));
+      }
     });
     $("focus").setAttribute("aria-pressed", String(focus));
-    $("focus").disabled = !selected?.length || selected.hasClass("excluded");
+    $("focus").disabled = !focus && (!selected?.length || selected.hasClass("excluded"));
     $("focus").textContent = focus ? "Clear focus" : "Focus selection";
-    for (const control of $("sequence").querySelectorAll("button[data-sequence-node]")) {
-      control.setAttribute("aria-current", String(graphDepth === 0 && selection === "n:" + control.dataset.sequenceNode));
+    const index = rootIndex(scenarioFor(scenarioId));
+    for (const control of $("sequence").querySelectorAll("button[data-sequence-index]")) {
+      control.setAttribute("aria-current", String(index === Number(control.dataset.sequenceIndex)));
     }
   }
 
@@ -377,7 +429,6 @@
       input.addEventListener("change", () => {
         if (input.checked) hiddenNodes().delete(id);
         else hiddenNodes().add(id);
-        focus = false;
         updateGraphControls();
         renderInspector();
       });
@@ -392,6 +443,8 @@
   }
 
   function addDetails(parent, item, nodes) {
+    parent.append(element("h4", item.problem ?? (item.kind
+      ? "What does " + item.label + " do here?" : "What moves on this call?")));
     if (item.description) parent.append(element("p", item.description));
     if (item.kind) {
       addValue(parent, "Structure", item.schema);
@@ -441,7 +494,7 @@
     panel.parentElement.dataset.selected = String(Boolean(record));
     select.value = record ? selection : "";
     if (!record) {
-      panel.append(element("p", "Select a node or arrow to inspect its details."));
+      panel.append(element("p", "What happens at this point? Select a node or arrow to inspect it."));
       return;
     }
     panel.append(element("p", kindNames[record.item.kind] ?? "Call"), element("h3", record.item.label));
@@ -483,11 +536,17 @@
     panel.append(section);
   }
 
-  function choose(id, reveal = false) {
+  function choose(id, reveal = false, index = null) {
     const record = visibleGraph && indexRecords(visibleGraph).get(id);
     if (id && !record) return;
+    if (tour && (selection !== id || index !== null)) {
+      tour = undefined;
+      renderTour(scenarioFor(scenarioId));
+    }
     selection = id || null;
-    if (!selection) focus = false;
+    if (graphDepth === 0) sequenceIndex = index;
+    if (!selection && !trail.length) focus = false;
+    if (focus && selection) focusPaths = pathsForSelection();
     if (reveal && network) {
       const selected = network.getElementById(id);
       hiddenNodes().delete(id);
@@ -500,7 +559,20 @@
     updateGraphControls();
     renderInspector();
     updateStatus(scenarioFor(scenarioId));
+    renderPosition(scenarioFor(scenarioId));
     saveLocation();
+  }
+
+  function pathsForSelection() {
+    const selected = selection && network?.getElementById(selection);
+    if (!selected?.length) return [];
+    const nodes = selected.isEdge() ? selected.connectedNodes() : selected;
+    const paths = [...new Set(Array.from(nodes).flatMap((node) => node.data("paths")))];
+    const retained = focusPaths.filter((path) => paths.includes(path));
+    if (graphDepth && retained.length) return retained;
+    const scenario = scenarioFor(scenarioId);
+    const step = scenario.sequence[rootIndex(scenario)];
+    return !graphDepth && step?.path ? [step.path] : paths;
   }
 
   function updateStatus(scenario) {
@@ -512,10 +584,136 @@
     $("status").hidden = !message;
   }
 
+  function activeGraphs(scenario) {
+    return mode === "before" || (mode === "diff" && !map.scenarios.includes(scenario))
+      ? map.base.graphs : map.graphs;
+  }
+
+  function rootIndex(scenario) {
+    if (tour) return tour.stops[tour.index].rootStep;
+    const steps = scenario.sequence;
+    const selectedStep = steps[sequenceIndex];
+    if (selectedStep?.node && (trail[0] === selectedStep.node || selection === "n:" + selectedStep.node)) {
+      return sequenceIndex;
+    }
+    if (trail[0]) return steps.findIndex((step) => step.node === trail[0]);
+    const item = selection && indexRecords(visibleGraph).get(selection)?.item;
+    if (!item) return -1;
+    if (item.step) return item.step - 1;
+    const anchor = item.to ?? item.id;
+    return steps.findIndex((step) => step.node === anchor);
+  }
+
+  function renderPosition(scenario) {
+    const recap = $("recap");
+    const body = recap.querySelector("div");
+    body.replaceChildren();
+    recap.hidden = !scenario || !visibleGraph;
+    $("position").hidden = recap.hidden;
+    const intro = $("level-intro");
+    const graph = scenario && activeGraphs(scenario)[graphId];
+    intro.hidden = !graphDepth || !graph;
+    intro.querySelector("h3").textContent = graph?.problem ?? "What happens inside this operation?";
+    intro.querySelector("p").textContent = graph?.description ?? "";
+    $("current-question").hidden = true;
+    if (recap.hidden) return;
+    const steps = scenario.sequence;
+    const index = rootIndex(scenario);
+    const levels = ["Network", "Data and handlers", "Code"];
+    const level = levels[Math.min(graphDepth, 2)];
+    const place = index < 0 ? "Overview · " + steps.length + " steps"
+      : "Flow step " + (index + 1) + " of " + steps.length;
+    $("position").textContent = level + " · " + place + (focus ? " · Focused path" : "");
+    const local = graphDepth && selection && graph?.sequence?.find((step) => "n:" + step.node === selection);
+    const current = tour?.stops[tour.index] ?? (local || steps[index]);
+    if (current && !tour) {
+      $("current-question").textContent = current.question;
+      $("current-question").hidden = false;
+    }
+    const add = (question, answer) => {
+      if (answer) body.append(element("strong", question), element("p", answer));
+    };
+    add(scenario.problem ?? "What are we trying to do?", scenario.goal);
+    if (index > 0) add("What had to happen first?", steps[index - 1].answer);
+    if (current) add(current.question, current.answer);
+    if (graphDepth) add(graph?.problem ?? "What part of the flow is open?", graph?.description ??
+      $("breadcrumbs").lastElementChild.textContent);
+    const next = tour ? tour.stops[tour.index + 1] : steps[index + 1];
+    add(next ? "What happens next?" : "What is the result?", next?.question ?? steps.at(-1)?.answer);
+  }
+
+  function moveTour(index) {
+    tour.index = index;
+    const stop = tour.stops[index];
+    const scenario = scenarioFor(scenarioId);
+    const graphs = activeGraphs(scenario);
+    trail = stop.path;
+    sequenceIndex = stop.rootStep;
+    selection = stop.node ? "n:" + stop.node : null;
+    focus = Boolean(selection);
+    let graph = graphs[scenario.graph];
+    for (const id of trail) graph = graphs[graph.nodes.find((node) => node.id === id).detail];
+    const paths = graph.nodes.find((node) => node.id === stop.node)?.paths ?? [];
+    focusPaths = stop.focusPath ? [stop.focusPath] : paths;
+    drillHistory.length = 0;
+    render();
+    $("guide-step").querySelector("h3")?.focus();
+  }
+
+  function endTour() {
+    const previous = tour.previous;
+    drillHistory.splice(0, drillHistory.length, ...tour.previousHistory);
+    tour = undefined;
+    restoreView(previous);
+    $("guide-start").focus();
+  }
+
+  function renderTour(scenario) {
+    $("guide").hidden = !scenario?.sequence.length;
+    if ($("guide").hidden) return;
+    const level = $("guide-level");
+    const card = $("guide-step");
+    const start = $("guide-start");
+    card.replaceChildren();
+    card.hidden = !tour;
+    level.disabled = Boolean(tour);
+    start.hidden = Boolean(tour);
+    start.disabled = !planWalkthrough(scenario, activeGraphs(scenario), level.value).length;
+    if (!tour) return;
+    const stop = tour.stops[tour.index];
+    const levelName = { network: "Network", data: "Data and handlers", code: "Code" }[stop.kind];
+    const heading = element("h3", stop.question);
+    heading.tabIndex = -1;
+    card.append(element("p", "Walkthrough step " + (tour.index + 1) + " of " + tour.stops.length + " · " + levelName),
+      heading, element("p", stop.answer));
+    const last = tour.index + 1 === tour.stops.length;
+    const next = button(last ? "Finish walkthrough" : "Next step", () => last ? endTour() : moveTour(tour.index + 1));
+    if (stop.check) {
+      const answers = element("div", undefined, "row");
+      const feedback = element("p");
+      feedback.setAttribute("role", "status");
+      next.disabled = !tour.passed.has(tour.index);
+    for (const choice of stop.check.choices) {
+        answers.append(button(choice, () => {
+          const correct = choice === stop.check.answer;
+          if (correct) tour.passed.add(tour.index);
+          next.disabled = !tour.passed.has(tour.index);
+          feedback.textContent = correct ? "You found it." : "Read the answer above and try again.";
+        }));
+      }
+      card.append(element("h4", stop.check.question), answers, feedback);
+    }
+    const previous = button("Previous step", () => moveTour(tour.index - 1));
+    previous.disabled = tour.index === 0;
+    card.append(previous, next, button("Exit walkthrough", endTour));
+  }
+
   function render() {
     const scenario = scenarioFor(scenarioId);
     const path = resolvePath(scenario);
     renderNavigation(scenario, path);
+    renderPosition(scenario);
+    renderTour(scenario);
     $("board").hidden = !visibleGraph;
     $("filters").hidden = !visibleGraph;
     updateStatus(scenario);
@@ -536,6 +734,7 @@
 
   document.title = map.title;
   $("title").textContent = map.title;
+  $("problem").textContent = map.problem ?? "What problem does this system help solve?";
   $("intro").hidden = !map.description;
   $("intro").textContent = map.description ?? "";
   $("revisions").hidden = !map.revisions?.length;
@@ -547,6 +746,9 @@
     const control = button(key[0].toUpperCase() + key.slice(1), () => {
       mode = key;
       focus = false;
+      focusPaths = [];
+      tour = undefined;
+      drillHistory.length = 0;
       render();
     });
     buttons.set(key, control);
@@ -563,9 +765,24 @@
   $("zoom-in").addEventListener("click", () => zoomBy(1.25));
   $("focus").addEventListener("click", () => {
     focus = !focus;
+    focusPaths = focus ? pathsForSelection() : [];
     updateGraphControls();
     renderInspector();
-    network.fit(network.elements(":visible"), 45);
+    renderPosition(scenarioFor(scenarioId));
+  });
+  $("back").addEventListener("click", () => {
+    tour = undefined;
+    if (drillHistory.length) restoreView(drillHistory.pop());
+    else openDepth(graphDepth - 1);
+    $("selection").focus();
+  });
+  $("guide-level").addEventListener("change", () => renderTour(scenarioFor(scenarioId)));
+  $("guide-start").addEventListener("click", () => {
+    const scenario = scenarioFor(scenarioId);
+    const stops = planWalkthrough(scenario, activeGraphs(scenario), $("guide-level").value);
+    if (!stops.length) return;
+    tour = { stops, index: 0, previous: viewState(), previousHistory: [...drillHistory], passed: new Set() };
+    moveTour(0);
   });
   render();
 })();
