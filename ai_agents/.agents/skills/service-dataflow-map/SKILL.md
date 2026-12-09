@@ -18,10 +18,12 @@ Read [the graph format](references/graph-format.md) and use [the shipment graph]
 
 Use OpenAPI for HTTP entry points, Protobuf for RPC schemas, and AsyncAPI for messages when the project provides specifications. Confirm routes, mounts, clients, workers, and storage in source. For a local OpenAPI or Swagger JSON file, `node <skill>/scripts/openapi-inventory.mjs <spec.json>` lists declared HTTP operations. It does not resolve references or infer calls. For Python, read the relevant FastAPI or Flask registrations. For Go, check router mounts, generated registration, and the server implementation. If the project supplies traces, distinguish observed calls from source-only paths.
 
-Render with Node.js 22 or later:
+Start the local map with Docker Compose. Use an absolute path to the folder that contains `map.json`.
 
 ```sh
-node <skill>/scripts/render.mjs ./map-folder index.html
+MAP_DIR=/absolute/path/to/map-folder docker compose -f <skill>/docker-compose.yaml up -d --wait
 ```
 
-Use one JSON file per case and graph in new maps. The renderer also accepts a single version 2 JSON file and [legacy version 1 maps](references/map-format.md). Re-run the command after editing content. The HTML, theme, graph controls, and walkthrough are shared renderer assets. Check the use-case start, an arrow's request and response, a nested graph, and a complete walkthrough. For reviews, check Before, After, and Diff against the matching sources. Keep private diagrams local unless the user authorizes a specific publication destination.
+Open `http://127.0.0.1:8767/`. Set `MAP_PORT` and pass a different Compose project name with `-p` to run a second map. Both the skill and the map files mount read-only. When the UI shows **Map source changed**, select **Apply map update** to load the edits. For a direct local run, use `node <skill>/scripts/serve.mjs ./map-folder`. For an offline copy, use `node <skill>/scripts/render.mjs ./map-folder index.html`.
+
+Use one JSON file per case and graph in new maps. The offline renderer also accepts [legacy version 1 maps](references/map-format.md). The HTML, theme, graph controls, and walkthrough are shared renderer assets. Check the use-case start, an arrow's request and response, a nested graph, and a complete walkthrough. For reviews, check Before and After walkthroughs, then check Diff for added or removed calls, HTTP method changes, and verified data fields, tables, and columns. Give matching operations stable IDs. Keep private diagrams local unless the user authorizes a specific publication destination.

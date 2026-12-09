@@ -13,7 +13,7 @@ map-folder/
   before/graphs/shipment.json
 ```
 
-In this example, set `scenarios` to `["after/cases/ship-order.json"]` and `graphs` to `{"shipment":"after/graphs/shipment.json"}`. Use the corresponding `before/` files under `base`. Edit a case to change its teaching sequence. Edit a graph to add or remove nodes and edges. Run the renderer again and refresh the page.
+In this example, set `scenarios` to `["after/cases/ship-order.json"]` and `graphs` to `{"shipment":"after/graphs/shipment.json"}`. Use the corresponding `before/` files under `base`. Edit a case to change its teaching sequence. Edit a graph to add or remove nodes and edges. The local server offers **Apply map update** for valid source edits.
 
 ## What does each object describe?
 
@@ -33,5 +33,13 @@ Node kinds are `service`, `client`, `endpoint`, `worker`, `database`, `queue`, `
 Use lowercase IDs with digits and hyphens. Node and edge IDs share a namespace within a graph and its comparison. Keep stable IDs for a scenario, its root graph, a node that stays in the same group, and a call between the same two nodes. Give a moved node or rewired call a new ID. Diff then shows both paths. Order edge entries in execution order. Separate branches have separate arrows. Keep endpoint and row examples at the same value across connected graphs.
 
 Use `request` and `response` to show the JSON or Protobuf fields that cross a boundary. Use `schema` on a database, queue, or topic node to show the stored or transferred record and its relevant fields. State whether values are illustrative. Give each code node one transformation with a short verified excerpt and a reason. Evidence URLs must exclude credentials.
+
+## What changed between revisions?
+
+Diff lists changes in the selected graph and the graphs it opens. Use the same endpoint ID for the same operation if the HTTP method changes. Use a new edge ID when the sender or receiver changes. To record confirmed deprecation, set `deprecated: true` on the existing node or edge.
+
+Add `fields` to `request`, `response`, or `schema` to name verified contract fields. The keys are field names such as `body.enabled`. The values describe the type or rule as text. Supply the field inventory on both revisions. Diff labels shape changes inferred from JSON examples as example changes.
+
+Use snapshot-level `tables` with the same review scope in both revisions. A table key such as `checkout.shipment_jobs` names the database schema and table. Its value contains `columns`, which maps column names to definitions, and optional `evidence` links. An existing table with no columns in scope has an empty `columns` map. A table absent from a complete inventory for the review scope has no entry. Add or remove the table only when source confirms the change. You can put each inventory in its own JSON file and reference it as `"tables": "after/tables.json"`. The table inventory describes the whole review. Graph nodes describe the stores in each flow.
 
 The same input and bundled renderer produce the same HTML. The page runs offline. It contains the bundled [Cytoscape.js](https://js.cytoscape.org/) 3.35.1 distribution under its MIT license. Its upstream package checksum is recorded in [tooling.md](tooling.md).

@@ -42,7 +42,21 @@ function reference(value, allowed, path) {
 }
 
 function payload(value, path) {
-  if (value !== undefined) named(value, path, ["format", "text"]);
+  if (value === undefined) return;
+  named(value, path, ["format", "text"]);
+  if (value.fields !== undefined) validateFields(value.fields, `${path}.fields`);
+}
+
+function validateFields(value, path) {
+  record(value, path);
+  for (const [name, definition] of Object.entries(value)) {
+    text(name, `${path} name`);
+    text(definition, `${path}.${name}`);
+  }
+}
+
+function validateDeprecation(item, path) {
+  if (item.deprecated !== undefined) check(typeof item.deprecated === "boolean", `${path}.deprecated`, "expected a boolean");
 }
 
 function evidence(value, path) {
@@ -73,6 +87,7 @@ function validateGraph(graph, path, graphIds) {
     check(kinds.has(node.kind), `${where}.kind`, `unknown node kind ${node.kind}`);
     optionalText(node.description, `${where}.description`);
     optionalText(node.problem, `${where}.problem`);
+    validateDeprecation(node, where);
     if (node.paths !== undefined) {
       list(node.paths, `${where}.paths`);
       for (const value of node.paths) text(value, `${where}.paths`);
@@ -96,6 +111,7 @@ function validateGraph(graph, path, graphIds) {
     const where = `${path}.edges[${index}]`;
     named(edge, where, ["label"]);
     optionalText(edge.problem, `${where}.problem`);
+    validateDeprecation(edge, where);
     id(edge.id, `${where}.id`, usedIds);
     reference(edge.from, nodeIds, `${where}.from`);
     reference(edge.to, nodeIds, `${where}.to`);
@@ -128,6 +144,16 @@ function validateSequence(sequence, path, nodeIds) {
 
 function validateSnapshot(snapshot, root) {
   record(snapshot, root);
+  if (snapshot.tables !== undefined) {
+    record(snapshot.tables, `${root}.tables`);
+    for (const [name, table] of Object.entries(snapshot.tables)) {
+      const path = `${root}.tables.${name}`;
+      text(name, `${root}.tables name`);
+      record(table, path);
+      validateFields(table.columns, `${path}.columns`);
+      evidence(table.evidence, `${path}.evidence`);
+    }
+  }
   record(snapshot.graphs, `${root}.graphs`);
   list(snapshot.scenarios, `${root}.scenarios`);
   const graphIds = new Set();
@@ -192,17 +218,21 @@ export function validateGraphMap(map) {
   check(map.scenarios.length || map.base?.scenarios.length, "map.scenarios", "expected a scenario in at least one revision");
 }
 
-export async function renderGraphMap(map) {
+export async function renderGraphMap(map, { liveVersion } = {}) {
   validateGraphMap(map);
-  const [template, library, script, styles, tour] = await Promise.all([
-    "interface/page.html", "vendor/cytoscape-3.35.1.min.js", "graph/viewer.js", "interface/theme.css", "graph/tour.js",
+  const [template, library, script, styles, tour, routing, live, changes] = await Promise.all([
+    "interface/page.html", "vendor/cytoscape-3.35.1.min.js", "graph/viewer.js", "interface/theme.css",
+    "graph/tour.js", "graph/routing.js", "interface/live.js", "graph/changes.js",
   ].map((name) => readFile(new URL(`../assets/${name}`, import.meta.url), "utf8")));
   const data = JSON.stringify(map).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e").replaceAll("&", "\\u0026");
-  return template.replace(/<!-- GRAPH_DATA -->|\/\* (?:CYTOSCAPE_BUNDLE|GRAPH_SCRIPT|GRAPH_STYLES|TOUR_SCRIPT) \*\//g, (marker) => ({
+  return template.replace(/<!-- GRAPH_DATA -->|\/\* (?:CYTOSCAPE_BUNDLE|GRAPH_SCRIPT|GRAPH_STYLES|TOUR_SCRIPT|ROUTING_SCRIPT|LIVE_SCRIPT|CHANGES_SCRIPT) \*\//g, (marker) => ({
     "<!-- GRAPH_DATA -->": data,
     "/* CYTOSCAPE_BUNDLE */": library,
     "/* GRAPH_SCRIPT */": script,
     "/* GRAPH_STYLES */": styles,
     "/* TOUR_SCRIPT */": tour,
+    "/* ROUTING_SCRIPT */": routing,
+    "/* CHANGES_SCRIPT */": changes,
+    "/* LIVE_SCRIPT */": liveVersion ? "const liveVersion = " + JSON.stringify(liveVersion) + ";\n" + live : "",
   })[marker]);
 }

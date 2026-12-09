@@ -22,7 +22,8 @@ export async function readMapInput(input) {
     if (!value?.graphs || !Array.isArray(value.scenarios)) return value;
     const scenarios = await Promise.all(value.scenarios.map(expand));
     const entries = await Promise.all(Object.entries(value.graphs).map(async ([id, graph]) => [id, await expand(graph)]));
-    return { ...value, scenarios, graphs: Object.fromEntries(entries) };
+    const tables = await expand(value.tables);
+    return { ...value, scenarios, graphs: Object.fromEntries(entries), ...(tables === undefined ? {} : { tables }) };
   }
 
   const result = await snapshot(map);

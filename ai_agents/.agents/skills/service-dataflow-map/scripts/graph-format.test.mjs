@@ -98,3 +98,47 @@ test("the guided path visits each route into a shared detail graph", () => {
   assert.deepEqual(Array.from(stops, (stop) => [stop.rootStep, stop.node, stop.focusPath]),
     [[1, "handler", "save-job"], [1, "jobs", "save-job"], [3, "audit", "audit-job"]]);
 });
+
+test("an arrow can clear a node between its endpoints", async () => {
+  const source = await readFile(new URL("../assets/graph/routing.js", import.meta.url), "utf8");
+  const { routeAroundNodes, crossesBox } = runInNewContext(source + "\n({routeAroundNodes, crossesBox})");
+  const start = {x: 0, y: 0};
+  const end = {x: 100, y: 0};
+  const box = {x1: 30, x2: 65, y1: -12, y2: 12};
+  assert.equal(crossesBox(start, end, box), true);
+  const bends = routeAroundNodes(start, end, [box]);
+  assert.equal(bends.length, 2);
+  const path = [start, ...bends, end];
+  assert.ok(path.slice(1).every((point, index) => !crossesBox(path[index], point, box)));
+  assert.equal(routeAroundNodes(start, end, [{...box, y1: 30, y2: 65}]).length, 0);
+});
+
+test("the diff reports method, call, contract field, table and column changes", async () => {
+  const source = await readFile(new URL("../assets/graph/changes.js", import.meta.url), "utf8");
+  const { compareGraphChangeRows, compareDatabaseRows } = runInNewContext(source + "\n({compareGraphChangeRows, compareDatabaseRows})");
+  const after = structuredClone(example.graphs);
+  const before = structuredClone(example.base.graphs);
+  after.shipment.nodes.find((node) => node.id === "post-shipment").label = "PUT /shipments";
+  before.shipment.edges[0].request.fields = { order_id: "string", previous_field: "string" };
+  after.shipment.edges[0].request.fields = { order_id: "string", replacement_field: "boolean" };
+  after.shipment.edges.find((edge) => edge.id === "dispatch").request.fields = { order_id: "Order ID" };
+  const rows = compareGraphChangeRows(before, after, "shipment");
+  assert.ok(rows.some(({before, after}) => before === "POST /shipments" && after === "PUT /shipments"));
+  assert.ok(rows.some(({state, label}) => state === "removed" && label.startsWith("Call the carrier")));
+  assert.ok(rows.some(({state, label}) => state === "added" && label.startsWith("Send the shipment to the carrier")));
+  assert.ok(rows.some(({state, label}) => state === "removed" && label.endsWith("previous_field")));
+  assert.ok(rows.some(({state, label}) => state === "added" && label.endsWith("replacement_field")));
+  assert.ok(!rows.some(({label}) => label.startsWith("Submit shipment") && label.endsWith("order_id")));
+  assert.ok(rows.some(({state, label}) => state === "added" && label === "Send the shipment to the carrier · Request · order_id"));
+  delete before.shipment.edges[0].request.fields;
+  assert.ok(!compareGraphChangeRows(before, after, "shipment")
+    .some(({label}) => label === "Submit shipment · Request · order_id"));
+
+  const tables = compareDatabaseRows(
+    {"checkout.shipments": {columns: {id: "uuid", retired: "string"}}},
+    {"checkout.shipments": {columns: {id: "uuid", state: "string"}}, "checkout.jobs": {columns: {id: "uuid"}}},
+  );
+  assert.deepEqual(Array.from(tables, (row) => [row.state, row.label]), [
+    ["added", "checkout.jobs"], ["removed", "checkout.shipments.retired"], ["added", "checkout.shipments.state"],
+  ]);
+});

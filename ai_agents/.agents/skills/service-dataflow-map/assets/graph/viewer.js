@@ -16,13 +16,24 @@
   let scenarioId = scenarioList.some((item) => item.id === initial.get("case"))
     ? initial.get("case") : (map.scenarios[0] ?? scenarioList[0])?.id;
   let trail = (initial.get("path") ?? "").split("/").filter(Boolean);
+  let detailTargets = (initial.get("details") ?? "").split("/");
   let selection = initial.get("select") || null;
   let sequenceIndex = initial.has("step") ? Number(initial.get("step")) : null;
+  let inlineIndex = null;
   let focus = false;
   let focusPaths = [];
   let tour;
   const drillHistory = [];
   const draggedByGraph = new Map();
+  const dragStorage = "service-map:positions:" + location.pathname;
+  const tourStorage = "service-map:walkthrough:" + location.pathname;
+  if (typeof liveVersion !== "undefined") {
+    try {
+      for (const [graph, positions] of JSON.parse(sessionStorage.getItem(dragStorage) ?? "[]")) {
+        draggedByGraph.set(graph, new Map(positions));
+      }
+    } catch {}
+  }
   let visibleGraph;
   let graphId;
   let graphDepth = 0;
@@ -42,6 +53,24 @@
     node.type = "button";
     node.addEventListener("click", onClick);
     return node;
+  }
+
+  const highlightTimers = new WeakMap();
+  function highlight(node) {
+    if (!node) return;
+    clearTimeout(highlightTimers.get(node));
+    node.classList.remove("updated");
+    requestAnimationFrame(() => {
+      node.classList.add("updated");
+      highlightTimers.set(node, setTimeout(() => node.classList.remove("updated"), 1600));
+    });
+  }
+
+  function showGraph() {
+    const title = $("canvas-title");
+    title.scrollIntoView({ block: "nearest" });
+    title.focus({ preventScroll: true });
+    highlight(title);
   }
 
   function stable(value) {
@@ -104,7 +133,9 @@
     const path = [{ label: "Network map", depth: 0 }];
     for (const nodeId of trail) {
       const record = visibleGraph?.nodes.find(({ item }) => item.id === nodeId);
-      const detail = record?.item.detail ?? record?.before?.detail;
+      const requested = detailTargets[graphDepth];
+      const detail = requested && [record?.item.detail, record?.before?.detail].includes(requested)
+        ? requested : record?.item.detail ?? record?.before?.detail;
       const target = detail && graphFor(detail);
       if (!target) break;
       graphId = detail;
@@ -117,8 +148,20 @@
   function saveLocation() {
     const fragment = new URLSearchParams({ case: scenarioId ?? "", view: mode });
     if (trail.length) fragment.set("path", trail.join("/"));
+    if (mode === "diff" && detailTargets.some(Boolean)) fragment.set("details", detailTargets.join("/"));
     if (selection) fragment.set("select", selection);
     if (sequenceIndex !== null) fragment.set("step", sequenceIndex);
+    if (typeof liveVersion !== "undefined") {
+      try {
+        if (tour) {
+          const { kind, path, node, rootStep } = tour.stops[tour.index];
+          const level = $("guide-level").value;
+          sessionStorage.setItem(tourStorage, JSON.stringify({ scenarioId, mode, level, kind, path, node, rootStep,
+            previous: tour.previous, previousHistory: tour.previousHistory }));
+          fragment.set("walkthrough", level);
+        } else sessionStorage.removeItem(tourStorage);
+      } catch {}
+    }
     history.replaceState(null, "", "#" + fragment.toString());
   }
 
@@ -130,39 +173,48 @@
       sequenceIndex = index >= 0 ? index : null;
     }
     trail = [...trail.slice(0, graphDepth), nodeId];
+    detailTargets = detailTargets.slice(0, graphDepth);
     selection = null;
+    inlineIndex = null;
     render();
-    $("selection").focus();
+    showGraph();
   }
 
   function openDepth(depth) {
     tour = undefined;
     selection = trail[depth] ? "n:" + trail[depth] : null;
+    inlineIndex = null;
     trail = trail.slice(0, depth);
+    detailTargets = detailTargets.slice(0, depth);
     drillHistory.length = Math.min(drillHistory.length, depth);
     render();
   }
 
   function viewState() {
-    return { trail, selection, sequenceIndex, focus, focusPaths };
+    return { trail, detailTargets, selection, sequenceIndex, inlineIndex, focus, focusPaths };
   }
 
   function restoreView(view) {
-    ({ trail, selection, sequenceIndex, focus, focusPaths } = view);
+    ({ trail, detailTargets, selection, sequenceIndex, inlineIndex, focus, focusPaths } = view);
     render();
   }
 
   function pickScenario(id) {
     scenarioId = id;
     trail = [];
+    detailTargets = [];
     selection = null;
     sequenceIndex = null;
+    inlineIndex = null;
     focus = false;
     focusPaths = [];
     tour = undefined;
     drillHistory.length = 0;
     render();
-    $("scenarios").querySelector('[aria-current="true"]').focus();
+    $("scenarios").querySelector('[aria-current="true"]').focus({ preventScroll: true });
+    const heading = $("scenario-title");
+    heading.scrollIntoView({ block: "nearest" });
+    highlight(heading);
   }
 
   function renderNavigation(scenario, path) {
@@ -180,22 +232,36 @@
     $("back").hidden = !graphDepth;
     const sequence = $("sequence");
     const list = sequence.querySelector("ol");
-    sequence.hidden = !scenario?.sequence?.length;
+    sequence.hidden = mode === "diff" || !scenario?.sequence?.length;
+    $("inspector-home").append($("item-inspector"));
     list.replaceChildren();
     for (const [index, item] of (scenario?.sequence ?? []).entries()) {
       const li = element("li");
       if (item.node) {
+        const answer = element("div", undefined, "step-answer");
+        answer.id = "step-answer-" + index;
+        answer.hidden = true;
+        answer.append(element("p", item.answer));
+        const actions = element("div", undefined, "row");
+        actions.append(button("Show on map", showGraph));
+        const details = element("details");
+        details.append(element("summary", "Inspect this step"));
+        answer.append(actions, details);
         const entry = button(item.question, () => {
-          if (graphDepth) openDepth(0);
-          choose("n:" + item.node, true, index);
+          const close = inlineIndex === index;
+          const changeDepth = graphDepth > 0;
+          if (changeDepth) openDepth(0);
+          choose(close ? null : "n:" + item.node, !close, close ? null : index);
+          if (changeDepth) sequence.querySelector('[data-sequence-index="' + index + '"]').focus({ preventScroll: true });
+          if (!close) highlight($(answer.id));
         });
-        entry.dataset.sequenceNode = item.node;
         entry.dataset.sequenceIndex = index;
-        li.append(entry);
+        entry.setAttribute("aria-controls", answer.id);
+        entry.setAttribute("aria-expanded", "false");
+        li.append(entry, answer);
       } else {
-        li.append(element("strong", item.question));
+        li.append(element("strong", item.question), element("p", item.answer));
       }
-      li.append(element("p", item.answer));
       list.append(li);
     }
     $("breadcrumbs").replaceChildren();
@@ -245,6 +311,8 @@
     { selector: "node.removed", style: { "border-style": "dashed" } },
     { selector: "node.selected", style: { "border-color": "#96e3f6", "border-width": 3, "opacity": 1 } },
     { selector: "edge.selected", style: { "line-color": "#96e3f6", "target-arrow-color": "#96e3f6", "width": 3, "opacity": 1 } },
+    { selector: "node.flashing", style: { "border-color": "#e7faff", "border-width": 5 } },
+    { selector: "edge.flashing", style: { "line-color": "#e7faff", "target-arrow-color": "#e7faff", "width": 4 } },
     { selector: ".out-of-focus", style: { "opacity": .19 } },
     { selector: "node:parent.out-of-focus", style: { "opacity": .32 } },
     { selector: ".excluded", style: { "display": "none" } },
@@ -297,19 +365,29 @@
     const cyclic = nodes.filter((node) => !placed.has(node.id));
     cyclic.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity));
     cyclic.forEach((node, index) => rank.set(node.id, Math.max(rank.get(node.id), index)));
-    const laneByGroup = new Map();
     const occupied = new Map();
+    const laneRows = new Map();
     const positions = Object.create(null);
+    const placements = [];
     for (const node of nodes) {
       if (parentIds.has(node.id)) continue;
       const lane = top(node);
       const group = lane.id === node.id && node.kind !== "service" ? "" : lane.id;
-      if (!laneByGroup.has(group)) laneByGroup.set(group, laneByGroup.size);
       const column = rank.get(node.id);
       const key = group + ":" + column;
       const row = occupied.get(key) ?? 0;
       occupied.set(key, row + 1);
-      positions["n:" + node.id] = { x: 325 * column, y: 140 * laneByGroup.get(group) + 80 * row };
+      laneRows.set(group, Math.max(row + 1, laneRows.get(group) ?? 0));
+      placements.push({ node, group, column, row });
+    }
+    const starts = new Map();
+    let topRow = 0;
+    for (const [group, rows] of laneRows) {
+      starts.set(group, topRow);
+      topRow += rows + 1;
+    }
+    for (const { node, group, column, row } of placements) {
+      positions["n:" + node.id] = { x: 335 * column, y: 107 * (starts.get(group) + row) };
     }
     return positions;
   }
@@ -338,6 +416,56 @@
     return firstLine + (tags.length ? "\n" + tags.join(" · ") : "");
   }
 
+  function nodeBounds(node, padding = 0) {
+    const { x1, x2, y1, y2 } = node.boundingBox({ includeLabels: false, includeOverlays: false, includeUnderlays: false });
+    return { x1: x1 - padding, x2: x2 + padding, y1: y1 - padding, y2: y2 + padding };
+  }
+
+  function overlapsUnrelatedNode(node) {
+    const bounds = nodeBounds(node, 8);
+    const relatives = node.union(node.ancestors()).union(node.descendants());
+    return network.nodes().difference(relatives).some((other) => {
+      if (other.hasClass("excluded")) return false;
+      const box = nodeBounds(other);
+      return bounds.x1 < box.x2 && bounds.x2 > box.x1 && bounds.y1 < box.y2 && bounds.y2 > box.y1;
+    });
+  }
+
+  function routeEdges() {
+    const nodes = network.nodes().filter((node) => !node.hasClass("excluded"));
+    const bounds = new Map(Array.from(nodes, (node) => [node.id(), nodeBounds(node, 15)]));
+    const groups = new Map();
+    for (const edge of network.edges()) {
+      if (edge.isLoop() || edge.hasClass("excluded")) continue;
+      const key = [edge.source().id(), edge.target().id()].sort().join("/");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(edge);
+    }
+    network.batch(() => {
+      for (const edges of groups.values()) {
+        for (const [index, edge] of edges.entries()) {
+          const endpoints = edge.connectedNodes();
+          const relatives = endpoints.union(endpoints.ancestors()).union(endpoints.descendants());
+          const obstacles = Array.from(nodes.difference(relatives), (node) => bounds.get(node.id()));
+          const start = edge.source().position();
+          const end = edge.target().position();
+          const bends = routeAroundNodes(start, end, obstacles);
+          const lane = (index - (edges.length - 1) / 2) * 25;
+          const dx = end.x - start.x;
+          const dy = end.y - start.y;
+          const length = Math.hypot(dx, dy);
+          if (lane && length && !bends.length) {
+            const side = edge.source().id() < edge.target().id() ? lane : -lane;
+            const mid = { x: (start.x + end.x) / 2 - side * dy / length,
+              y: (start.y + end.y) / 2 + side * dx / length };
+            if (obstacles.every((box) => !crossesBox(start, mid, box) && !crossesBox(mid, end, box))) bends.push(mid);
+          }
+          edge.style(segmentStyles(start, end, bends));
+        }
+      }
+    });
+  }
+
   function renderCanvas(scenario) {
     network?.destroy();
     network = null;
@@ -355,19 +483,43 @@
       group: "edges", data: { id: "e:" + item.id, source: "n:" + item.from, target: "n:" + item.to,
         display: edgeDisplay(item, order, state) }, classes: state ?? "",
     }));
-    const positions = layoutPositions(visibleGraph, sequence);
+    const defaults = layoutPositions(visibleGraph, sequence);
+    const positions = { ...defaults };
     const dragged = draggedByGraph.get(graphId) ?? new Map();
     draggedByGraph.set(graphId, dragged);
     for (const [id, position] of dragged) if (positions[id]) positions[id] = position;
     network = cytoscape({
       container: $("canvas"), elements: [...nodes, ...edges], style: styles,
-      layout: { name: "preset", positions, fit: true, padding: 35 },
+      layout: { name: "preset", positions, fit: false },
       minZoom: .15, maxZoom: 2.8, boxSelectionEnabled: false, autounselectify: true,
     });
+    for (const [id] of dragged) {
+      if (!defaults[id]) continue;
+      const node = network.getElementById(id);
+      if (node.union(node.ancestors()).some(overlapsUnrelatedNode)) {
+        node.position(defaults[id]);
+        dragged.delete(id);
+      }
+    }
     network.on("tap", "node, edge", (event) => choose(event.target.id()));
+    let beforeDrag = new Map();
+    network.on("grab", "node", ({ target }) => {
+      beforeDrag = new Map(Array.from(target.union(target.descendants()).filter((node) => !node.isParent()),
+        (node) => [node.id(), { ...node.position() }]));
+    });
     network.on("dragfree", "node", ({ target }) => {
-      target.union(target.descendants()).filter((node) => !node.isParent())
-        .forEach((node) => dragged.set(node.id(), { ...node.position() }));
+      const moving = target.union(target.descendants());
+      const collides = moving.union(moving.ancestors()).some(overlapsUnrelatedNode);
+      for (const [id, previous] of beforeDrag) {
+        const node = network.getElementById(id);
+        if (collides) node.position(previous);
+        else dragged.set(id, { ...node.position() });
+      }
+      $("canvas-status").textContent = collides ? "Move the node to an open space." : "";
+      if (!collides && typeof liveVersion !== "undefined") {
+        try { sessionStorage.setItem(dragStorage, JSON.stringify(Array.from(draggedByGraph, ([id, positions]) => [id, [...positions]]))); } catch {}
+      }
+      routeEdges();
     });
   }
 
@@ -413,8 +565,17 @@
     $("focus").textContent = focus ? "Clear focus" : "Focus selection";
     const index = rootIndex(scenarioFor(scenarioId));
     for (const control of $("sequence").querySelectorAll("button[data-sequence-index]")) {
-      control.setAttribute("aria-current", String(index === Number(control.dataset.sequenceIndex)));
+      const stepIndex = Number(control.dataset.sequenceIndex);
+      const open = inlineIndex === stepIndex && graphDepth === 0;
+      control.setAttribute("aria-current", String(index === stepIndex));
+      control.setAttribute("aria-expanded", String(open));
+      const answer = $(control.getAttribute("aria-controls"));
+      answer.hidden = !open;
+      const slot = answer.querySelector("details");
+      if (open && $("item-inspector").parentElement !== slot) slot.append($("item-inspector"));
     }
+    const home = $("inspector-home");
+    if ((inlineIndex === null || graphDepth > 0) && $("item-inspector").parentElement !== home) home.append($("item-inspector"));
   }
 
   function renderFilters() {
@@ -431,6 +592,7 @@
         else hiddenNodes().add(id);
         updateGraphControls();
         renderInspector();
+        routeEdges();
       });
       label.append(input, element("span", item.label));
       $("filter-list").append(label);
@@ -529,7 +691,7 @@
     section.append(element("h3", title));
     for (const { item } of entries) {
       const id = prefix + item.id;
-      const control = button(item.label, () => choose(id));
+      const control = button(item.label, () => choose(id, false, inlineIndex));
       control.disabled = network.getElementById(id).hasClass("excluded");
       section.append(control);
     }
@@ -544,6 +706,7 @@
       renderTour(scenarioFor(scenarioId));
     }
     selection = id || null;
+    inlineIndex = index;
     if (graphDepth === 0) sequenceIndex = index;
     if (!selection && !trail.length) focus = false;
     if (focus && selection) focusPaths = pathsForSelection();
@@ -558,6 +721,13 @@
     }
     updateGraphControls();
     renderInspector();
+    if (reveal) routeEdges();
+    if (selection) {
+      const item = network.getElementById(selection);
+      item.addClass("flashing");
+      clearTimeout(highlightTimers.get(item[0]));
+      highlightTimers.set(item[0], setTimeout(() => item.removeClass("flashing"), 1500));
+    }
     updateStatus(scenarioFor(scenarioId));
     renderPosition(scenarioFor(scenarioId));
     saveLocation();
@@ -608,15 +778,13 @@
     const recap = $("recap");
     const body = recap.querySelector("div");
     body.replaceChildren();
-    recap.hidden = !scenario || !visibleGraph;
-    $("position").hidden = recap.hidden;
+    $("position").hidden = !scenario || !visibleGraph;
     const intro = $("level-intro");
     const graph = scenario && activeGraphs(scenario)[graphId];
     intro.hidden = !graphDepth || !graph;
     intro.querySelector("h3").textContent = graph?.problem ?? "What happens inside this operation?";
     intro.querySelector("p").textContent = graph?.description ?? "";
-    $("current-question").hidden = true;
-    if (recap.hidden) return;
+    if ($("position").hidden) return;
     const steps = scenario.sequence;
     const index = rootIndex(scenario);
     const levels = ["Network", "Data and handlers", "Code"];
@@ -624,22 +792,19 @@
     const place = index < 0 ? "Overview · " + steps.length + " steps"
       : "Flow step " + (index + 1) + " of " + steps.length;
     $("position").textContent = level + " · " + place + (focus ? " · Focused path" : "");
-    const local = graphDepth && selection && graph?.sequence?.find((step) => "n:" + step.node === selection);
-    const current = tour?.stops[tour.index] ?? (local || steps[index]);
-    if (current && !tour) {
-      $("current-question").textContent = current.question;
-      $("current-question").hidden = false;
-    }
-    const add = (question, answer) => {
-      if (answer) body.append(element("strong", question), element("p", answer));
+    $("canvas-title").textContent = level + " map";
+    if (!tour) return;
+    const terms = element("dl");
+    const add = (label, description) => {
+      if (description) terms.append(element("dt", label), element("dd", description));
     };
-    add(scenario.problem ?? "What are we trying to do?", scenario.goal);
-    if (index > 0) add("What had to happen first?", steps[index - 1].answer);
-    if (current) add(current.question, current.answer);
-    if (graphDepth) add(graph?.problem ?? "What part of the flow is open?", graph?.description ??
-      $("breadcrumbs").lastElementChild.textContent);
-    const next = tour ? tour.stops[tour.index + 1] : steps[index + 1];
-    add(next ? "What happens next?" : "What is the result?", next?.question ?? steps.at(-1)?.answer);
+    const prior = tour.stops[tour.index - 1];
+    const next = tour.stops[tour.index + 1];
+    add("What are we trying to do?", scenario.problem ?? scenario.goal);
+    add("Where are we?", place + " · " + (steps[index]?.question ?? level));
+    if (prior) add("What did we just learn?", prior.answer);
+    add(next ? "What comes next?" : "What is the result?", next?.question ?? steps.at(-1)?.answer);
+    body.append(terms);
   }
 
   function moveTour(index) {
@@ -648,7 +813,9 @@
     const scenario = scenarioFor(scenarioId);
     const graphs = activeGraphs(scenario);
     trail = stop.path;
+    detailTargets = [];
     sequenceIndex = stop.rootStep;
+    inlineIndex = null;
     selection = stop.node ? "n:" + stop.node : null;
     focus = Boolean(selection);
     let graph = graphs[scenario.graph];
@@ -657,7 +824,15 @@
     focusPaths = stop.focusPath ? [stop.focusPath] : paths;
     drillHistory.length = 0;
     render();
-    $("guide-step").querySelector("h3")?.focus();
+    const heading = $("guide-step").querySelector("h3");
+    const bounds = heading.getBoundingClientRect();
+    const answer = heading.nextElementSibling.getBoundingClientRect();
+    if (bounds.top < $("navigation").getBoundingClientRect().bottom || answer.bottom > innerHeight) {
+      updateNavOffset();
+      heading.scrollIntoView({ block: "start" });
+    }
+    heading.focus({ preventScroll: true });
+    highlight($("guide-step"));
   }
 
   function endTour() {
@@ -665,17 +840,23 @@
     drillHistory.splice(0, drillHistory.length, ...tour.previousHistory);
     tour = undefined;
     restoreView(previous);
-    $("guide-start").focus();
+    $("guide-start").focus({ preventScroll: true });
   }
 
   function renderTour(scenario) {
-    $("guide").hidden = !scenario?.sequence.length;
+    const controls = $("guide-controls");
+    const home = tour ? $("navigation") : $("guide-controls-home");
+    if (controls.parentElement !== home) home.append(controls);
+    $("guide").hidden = mode === "diff" || !scenario?.sequence.length;
     if ($("guide").hidden) return;
     const level = $("guide-level");
     const card = $("guide-step");
+    const nav = $("guide-nav");
     const start = $("guide-start");
     card.replaceChildren();
-    card.hidden = !tour;
+    nav.replaceChildren();
+    $("guide-content").hidden = !tour;
+    nav.hidden = !tour;
     level.disabled = Boolean(tour);
     start.hidden = Boolean(tour);
     start.disabled = !planWalkthrough(scenario, activeGraphs(scenario), level.value).length;
@@ -688,12 +869,13 @@
       heading, element("p", stop.answer));
     const last = tour.index + 1 === tour.stops.length;
     const next = button(last ? "Finish walkthrough" : "Next step", () => last ? endTour() : moveTour(tour.index + 1));
+    next.className = "primary";
     if (stop.check) {
       const answers = element("div", undefined, "row");
       const feedback = element("p");
       feedback.setAttribute("role", "status");
       next.disabled = !tour.passed.has(tour.index);
-    for (const choice of stop.check.choices) {
+      for (const choice of stop.check.choices) {
         answers.append(button(choice, () => {
           const correct = choice === stop.check.answer;
           if (correct) tour.passed.add(tour.index);
@@ -705,7 +887,88 @@
     }
     const previous = button("Previous step", () => moveTour(tour.index - 1));
     previous.disabled = tour.index === 0;
-    card.append(previous, next, button("Exit walkthrough", endTour));
+    const showRecap = button("Picture so far", () => {
+      $("recap-title").scrollIntoView({ block: "start" });
+      $("recap-title").focus({ preventScroll: true });
+    });
+    nav.append(previous, next, showRecap, button("Exit walkthrough", endTour));
+  }
+
+  function renderChanges() {
+    const panel = $("changes");
+    panel.hidden = mode !== "diff" || !visibleGraph;
+    $("goal").hidden = mode === "diff";
+    $("case-problem").hidden = mode === "diff";
+    if (panel.hidden) return;
+    const onlyCase = $("change-scope").value === "case";
+    const rows = [];
+    const entriesSeen = new Set();
+    for (const item of onlyCase ? [scenarioFor(scenarioId)] : scenarioList) {
+      for (const row of compareGraphChangeRows(map.base.graphs, map.graphs, item.graph)) {
+        const key = JSON.stringify([row.group, row.state, row.label, row.before, row.after]);
+        if (entriesSeen.has(key)) continue;
+        entriesSeen.add(key);
+        rows.push({ ...row, scenario: item.id });
+      }
+    }
+    const schemaRows = compareDatabaseRows(map.base.tables, map.tables);
+    const counts = ["added", "removed", "changed"].map((state) => rows.filter((row) => row.state === state).length + " " + state);
+    $("changes-summary").textContent = rows.length ? counts.join(" · ") + " in the selected flows" : "This scope records no flow changes.";
+    rows.push(...schemaRows);
+    const groups = $("change-groups");
+    groups.replaceChildren();
+    for (const group of ["Endpoints", "Calls and transfers", "Data fields", "Database tables and columns · whole review",
+      "Storage in this flow", "Other nodes and code"]) {
+      const entries = rows.filter((row) => row.group === group);
+      if (!entries.length) continue;
+      const details = element("details", undefined, "change-group");
+      details.open = !["Storage in this flow", "Other nodes and code"].includes(group);
+      details.append(element("summary", group + " (" + entries.length + ")"));
+      const items = element("ul", undefined, "change-list");
+      for (const row of entries) {
+        const item = element("li");
+        const detail = element("details", undefined, "change");
+        const summary = element("summary");
+        summary.append(element("span", row.state, "tag " + row.state), element("span", row.label));
+        if (row.state === "changed" && [row.before, row.after].every((value) => value?.length < 85 && !value.includes("\n"))) {
+          summary.append(element("small", row.before + " → " + row.after));
+        }
+        const values = element("div", undefined, "change-values");
+        for (const [version, value] of [["Before", row.before], ["After", row.after]]) {
+          const snapshot = element("section");
+          snapshot.append(element("h4", version), element("pre", value ?? "—"));
+          values.append(snapshot);
+        }
+        detail.append(summary, values);
+        for (const source of row.evidence ?? []) {
+          const link = source.url ? element("a", source.label) : element("span", source.label);
+          if (source.url) {
+            link.href = source.url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+          }
+          detail.append(link);
+        }
+        if (row.path) {
+          detail.append(button("Show on map", () => {
+            scenarioId = row.scenario;
+            trail = row.path.map((step) => step.node);
+            detailTargets = row.path.map((step) => step.graph);
+            selection = row.selection;
+            sequenceIndex = null;
+            inlineIndex = null;
+            focus = false;
+            drillHistory.length = 0;
+            render();
+            showGraph();
+          }));
+        }
+        item.append(detail);
+        items.append(item);
+      }
+      details.append(items);
+      groups.append(details);
+    }
   }
 
   function render() {
@@ -714,6 +977,7 @@
     renderNavigation(scenario, path);
     renderPosition(scenario);
     renderTour(scenario);
+    renderChanges();
     $("board").hidden = !visibleGraph;
     $("filters").hidden = !visibleGraph;
     updateStatus(scenario);
@@ -728,6 +992,8 @@
     if (visibleGraph) {
       updateGraphControls();
       renderInspector();
+      routeEdges();
+      network.fit(network.elements(":visible"), 35);
     }
     saveLocation();
   }
@@ -745,16 +1011,26 @@
   for (const key of modes) {
     const control = button(key[0].toUpperCase() + key.slice(1), () => {
       mode = key;
+      inlineIndex = null;
+      detailTargets = [];
       focus = false;
       focusPaths = [];
       tour = undefined;
       drillHistory.length = 0;
       render();
+      highlight($("navigation"));
+      if (mode === "diff" && !$("changes").hidden) {
+        $("changes").scrollIntoView({ block: "start" });
+        highlight($("changes-title"));
+      }
     });
     buttons.set(key, control);
     $("modes").append(control);
   }
-  $("selection").addEventListener("change", (event) => choose(event.currentTarget.value));
+  $("selection").addEventListener("change", (event) => {
+    choose(event.currentTarget.value, false, inlineIndex);
+    highlight($("inspector"));
+  });
   $("fit").addEventListener("click", () => network?.fit(network.elements(":visible"), 35));
   function zoomBy(factor) {
     if (!network) return;
@@ -774,9 +1050,11 @@
     tour = undefined;
     if (drillHistory.length) restoreView(drillHistory.pop());
     else openDepth(graphDepth - 1);
-    $("selection").focus();
+    $("navigation").focus({ preventScroll: true });
+    highlight($("navigation"));
   });
   $("guide-level").addEventListener("change", () => renderTour(scenarioFor(scenarioId)));
+  $("change-scope").addEventListener("change", renderChanges);
   $("guide-start").addEventListener("click", () => {
     const scenario = scenarioFor(scenarioId);
     const stops = planWalkthrough(scenario, activeGraphs(scenario), $("guide-level").value);
@@ -784,5 +1062,25 @@
     tour = { stops, index: 0, previous: viewState(), previousHistory: [...drillHistory], passed: new Set() };
     moveTour(0);
   });
-  render();
+  function updateNavOffset() {
+    document.documentElement.style.setProperty("--nav-offset", ($("navigation").offsetHeight + 12) + "px");
+  }
+  function resumeTour() {
+    if (typeof liveVersion === "undefined" || !initial.has("walkthrough")) return false;
+    let saved;
+    try { saved = JSON.parse(sessionStorage.getItem(tourStorage)); } catch { return false; }
+    if (!saved || saved.scenarioId !== scenarioId || saved.mode !== mode || mode === "diff") return false;
+    const scenario = scenarioFor(scenarioId);
+    if (!scenario) return false;
+    const stops = planWalkthrough(scenario, activeGraphs(scenario), saved.level);
+    const index = stops.findIndex((stop) => stop.kind === saved.kind && stop.node === saved.node
+      && stop.rootStep === saved.rootStep && stop.path.join("/") === saved.path.join("/"));
+    if (index < 0) return false;
+    $("guide-level").value = saved.level;
+    tour = { stops, index, previous: saved.previous, previousHistory: saved.previousHistory, passed: new Set() };
+    moveTour(index);
+    return true;
+  }
+  if (!resumeTour()) render();
+  new ResizeObserver(updateNavOffset).observe($("navigation"));
 })();

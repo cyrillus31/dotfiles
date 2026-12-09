@@ -1,0 +1,16 @@
+services:
+  map:
+    image: node:22-alpine
+    user: node
+    working_dir: /skill
+    command: ["node", "scripts/serve.mjs", "/map", "--host", "0.0.0.0", "--port", "8767"]
+    volumes:
+      - .:/skill:ro
+      - ${MAP_DIR:?Set MAP_DIR to a map folder containing map.json}:/map:ro
+    ports:
+      - "127.0.0.1:${MAP_PORT:-8767}:8767"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8767/').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 3s
+      timeout: 2s
+      retries: 5
