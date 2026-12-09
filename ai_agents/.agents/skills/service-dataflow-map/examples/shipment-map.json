@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "title": "Shipment requests",
+  "description": "Illustrative review of a checkout service that now submits each shipment through a durable queue.",
+  "revisions": [{"label": "Illustration", "base": "before queue", "head": "after queue"}],
+  "flows": [
+    {
+      "id": "submit-shipment",
+      "title": "Request a shipment",
+      "summary": "The browser submits an example order. The API checks the input and returns an acceptance only after saving the work.",
+      "entry": {"kind": "http", "label": "POST /shipments", "client": "Checkout browser"},
+      "steps": [
+        {
+          "id": "check-input",
+          "title": "Check the shipment request",
+          "network": {"from": "Checkout browser", "operation": "HTTPS POST /shipments", "to": "Checkout API", "details": "The browser waits for the HTTP response."},
+          "data": {"input": "{\"order_id\":\"example-order-17\"}", "output": "A valid order ID reaches the queue step. A missing ID reaches the rejection branch."},
+          "code": {"location": "checkout/routes.py · create_shipment", "action": "Validate the request body"},
+          "next": ["save-job", "reject-request"]
+        },
+        {
+          "id": "save-job",
+          "title": "Save the queue record",
+          "network": {"from": "Checkout API", "operation": "PostgreSQL transaction", "to": "Checkout database"},
+          "data": {"input": "order_id = example-order-17", "output": "shipment_jobs row {id: example-job-42, order_id: example-order-17, state: pending}"},
+          "code": {"location": "checkout/jobs.py · enqueue_shipment", "action": "Insert and commit the shipment job"},
+          "business": {"rule": "The API reports acceptance after the job is durable."},
+          "change": {"kind": "added", "after": "The API saves the shipment job before returning."},
+          "evidence": [{"label": "Illustration · checkout/jobs.py · enqueue_shipment"}],
+          "related": [{"flow": "dispatch-shipment", "step": "claim-job", "label": "Open the dispatch worker"}]
+        },
+        {
+          "id": "accept-request",
+          "title": "Return the shipment job ID",
+          "network": {"from": "Checkout API", "operation": "HTTP 202 Accepted", "to": "Checkout browser"},
+          "data": {"input": "Committed job example-job-42", "output": "{\"shipment_job_id\":\"example-job-42\"}"},
+          "code": {"location": "checkout/routes.py · create_shipment", "action": "Return the accepted job ID"},
+          "change": {"kind": "changed", "before": "The browser waits for a carrier response.", "after": "The browser receives a saved job ID while the worker handles dispatch."},
+          "next": []
+        },
+        {
+          "id": "reject-request",
+          "title": "Return a field error",
+          "network": {"from": "Checkout API", "operation": "HTTP 422", "to": "Checkout browser"},
+          "data": {"input": "A request without order_id", "output": "The response names the missing order_id field. The database receives no job."},
+          "code": {"location": "checkout/routes.py · create_shipment", "action": "Reject the invalid request"}
+        }
+      ]
+    },
+    {
+      "id": "dispatch-shipment",
+      "title": "Dispatch one accepted shipment",
+      "summary": "A scheduled worker claims and sends a saved job. The browser tab can be closed.",
+      "entry": {"kind": "schedule", "label": "Shipment queue poll", "client": "Checkout scheduler"},
+      "steps": [
+        {
+          "id": "claim-job",
+          "title": "Claim a pending job",
+          "network": {"from": "Dispatch worker", "operation": "PostgreSQL query", "to": "Checkout database"},
+          "data": {"input": "shipment_jobs.state = pending", "output": "example-job-42 now has state = sending."},
+          "code": {"location": "checkout/jobs.py · claim_next_shipment", "action": "Claim one queue row"},
+          "change": {"kind": "added", "after": "The worker reads accepted jobs from the queue."}
+        },
+        {
+          "id": "send-job",
+          "title": "Send the shipment to the carrier",
+          "network": {"from": "Dispatch worker", "operation": "HTTPS POST /carrier/shipments", "to": "Carrier API"},
+          "data": {"input": "{\"order_id\":\"example-order-17\"}", "output": "The carrier returns a shipment ID."},
+          "code": {"location": "checkout/carrier.py · send_shipment", "action": "Send the carrier request"}
+        }
+      ]
+    }
+  ]
+}
