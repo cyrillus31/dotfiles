@@ -28,6 +28,19 @@ In this example, set `scenarios` to `["after/cases/ship-order.json"]` and `graph
 
 The walkthrough starts with the use case's `sequence`. All levels follows each root question and its selected detail path before continuing. A single-level walkthrough shows only questions at that depth. Use a stable path ID such as `save-shipment` on the endpoint, its handler, the write operation, and the result on that path. In a shared detail graph, tag the nodes on each path. This limits the walkthrough to that path and dims unrelated nodes. Use `drill: false` on a step that introduces work explained in detail at a later step.
 
+## What can a reader inspect at one walkthrough step?
+
+Set a scenario's optional `example` to one running example as a short sentence. State whether the values are illustrative. Set optional `takeaway` to the one fact the reader should remember at the end.
+
+Add teaching detail where it answers the current question.
+
+- `terms` maps exact names to short definitions.
+- `example` is an ordered list of states with `address`, `format`, `text`, and optional `evidence`. Name the service, API method and path, database table, or file that owns each state in `address`. Use the same example ID in the request, intermediate states, and result.
+- `failure` contains `attempt` and `outcome`. Use the same inputs as the successful path and name the first operation that fails.
+- `check.explanation` can explain why the predicted outcome occurs. The card holds the answer until the reader chooses a prediction or **Show answer**.
+
+In Before and After, the step disclosure shows both answers when the same node and detail path identify a changed step. Keep shared paths stable across revisions. A reader can still use Diff to inspect additions or removals.
+
 Node kinds are `service`, `client`, `endpoint`, `worker`, `database`, `queue`, `topic`, `handler`, `transform`, `replica`, and `external`. An HTTP endpoint is one operation such as `POST /shipments`. Use distinct nodes for timers, workers, topics, and databases. A node of kind `service` groups the operations it owns.
 
 Use lowercase IDs with digits and hyphens. Node and edge IDs share a namespace within a graph and its comparison. Keep stable IDs for a scenario, its root graph, a node that stays in the same group, and a call between the same two nodes. Give a moved node or rewired call a new ID. Diff then shows both paths. Order edge entries in execution order. Separate branches have separate arrows. Keep endpoint and row examples at the same value across connected graphs.

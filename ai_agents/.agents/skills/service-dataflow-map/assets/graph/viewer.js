@@ -73,6 +73,15 @@
     highlight(title);
   }
 
+  function focusLesson(anchor, excerpt) {
+    const bounds = anchor.getBoundingClientRect();
+    if (bounds.top < $("navigation").getBoundingClientRect().bottom || excerpt.getBoundingClientRect().bottom > innerHeight) {
+      updateNavOffset();
+      anchor.scrollIntoView({ block: "start" });
+    }
+    anchor.focus({ preventScroll: true });
+  }
+
   function stable(value) {
     if (Array.isArray(value)) return value.map(stable);
     if (value && typeof value === "object") {
@@ -157,7 +166,7 @@
           const { kind, path, node, rootStep } = tour.stops[tour.index];
           const level = $("guide-level").value;
           sessionStorage.setItem(tourStorage, JSON.stringify({ scenarioId, mode, level, kind, path, node, rootStep,
-            previous: tour.previous, previousHistory: tour.previousHistory }));
+            previous: tour.previous, previousHistory: tour.previousHistory, responses: [...tour.responses] }));
           fragment.set("walkthrough", level);
         } else sessionStorage.removeItem(tourStorage);
       } catch {}
@@ -242,9 +251,10 @@
         answer.id = "step-answer-" + index;
         answer.hidden = true;
         answer.append(element("p", item.answer));
+        addStepDetails(answer, { ...item, kind: "network", path: [], focusPath: item.path });
         const actions = element("div", undefined, "row");
         actions.append(button("Show on map", showGraph));
-        const details = element("details");
+        const details = element("details", undefined, "inspect-step");
         details.append(element("summary", "Inspect this step"));
         answer.append(actions, details);
         const entry = button(item.question, () => {
@@ -571,7 +581,7 @@
       control.setAttribute("aria-expanded", String(open));
       const answer = $(control.getAttribute("aria-controls"));
       answer.hidden = !open;
-      const slot = answer.querySelector("details");
+      const slot = answer.querySelector(".inspect-step");
       if (open && $("item-inspector").parentElement !== slot) slot.append($("item-inspector"));
     }
     const home = $("inspector-home");
@@ -604,6 +614,69 @@
     parent.append(element("h3", title + " · " + value.format), element("pre", value.text));
   }
 
+  function addEvidence(parent, sources) {
+    if (!sources?.length) return;
+    const list = element("ul");
+    for (const source of sources) {
+      const li = element("li");
+      if (source.url) {
+        const link = element("a", source.label);
+        link.href = source.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        li.append(link);
+      } else li.textContent = source.label;
+      list.append(li);
+    }
+    parent.append(element("h4", "Source"), list);
+  }
+
+  function otherSnapshotStop(stop) {
+    if (!map.base || mode === "diff") return undefined;
+    const snapshot = mode === "before" ? map : map.base;
+    const scenario = snapshot.scenarios.find((item) => item.id === scenarioId);
+    if (!scenario) return undefined;
+    return matchWalkthroughStop(stop, planWalkthrough(scenario, snapshot.graphs, stop.kind));
+  }
+
+  function addStepDetails(parent, stop) {
+    const terms = Object.entries(stop.terms ?? {});
+    const other = otherSnapshotStop(stop);
+    const comparison = other && other.answer !== stop.answer;
+    if (!terms.length && !stop.example?.length && !stop.failure && !comparison) return;
+
+    const details = element("details", undefined, "lesson-details");
+    details.append(element("summary", "What explains this step?"));
+    if (terms.length) {
+      const definitions = element("dl");
+      for (const [term, meaning] of terms) definitions.append(element("dt", term), element("dd", meaning));
+      details.append(element("h4", "What do these terms mean?"), definitions);
+    }
+    if (stop.example?.length) {
+      details.append(element("h4", "What data can I follow?"));
+      for (const state of stop.example) {
+        const excerpt = element("section");
+        addValue(excerpt, state.address, state);
+        addEvidence(excerpt, state.evidence);
+        details.append(excerpt);
+      }
+    }
+    if (stop.failure) {
+      details.append(element("h4", "Where would the obvious approach fail?"),
+        element("p", stop.failure.attempt), element("p", stop.failure.outcome));
+    }
+    if (comparison) {
+      details.append(element("h4", "What changes between revisions?"));
+      const passages = mode === "before" ? [stop.answer, other.answer] : [other.answer, stop.answer];
+      const versions = element("dl");
+      for (const [index, title] of ["Before", "After"].entries()) {
+        versions.append(element("dt", title), element("dd", passages[index]));
+      }
+      details.append(versions);
+    }
+    parent.append(details);
+  }
+
   function addDetails(parent, item, nodes) {
     parent.append(element("h4", item.problem ?? (item.kind
       ? "What does " + item.label + " do here?" : "What moves on this call?")));
@@ -620,21 +693,7 @@
       addValue(parent, "Request or message", item.request);
       addValue(parent, "Response", item.response);
     }
-    if (item.evidence?.length) {
-      const list = element("ul");
-      for (const source of item.evidence) {
-        const li = element("li");
-        if (source.url) {
-          const link = element("a", source.label);
-          link.href = source.url;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          li.append(link);
-        } else li.textContent = source.label;
-        list.append(li);
-      }
-      parent.append(element("h3", "Source"), list);
-    }
+    addEvidence(parent, item.evidence);
   }
 
   function renderInspector() {
@@ -801,9 +860,13 @@
     const prior = tour.stops[tour.index - 1];
     const next = tour.stops[tour.index + 1];
     add("What are we trying to do?", scenario.problem ?? scenario.goal);
+    add("Which example are we following?", scenario.example);
     add("Where are we?", place + " · " + (steps[index]?.question ?? level));
     if (prior) add("What did we just learn?", prior.answer);
-    add(next ? "What comes next?" : "What is the result?", next?.question ?? steps.at(-1)?.answer);
+    if (next) add("What comes next?", next.question);
+    else if (!tour.stops[tour.index].check || tour.responses.has(checkKey(tour.stops[tour.index]))) {
+      add("What should you remember?", scenario.takeaway ?? steps.at(-1)?.answer);
+    }
     body.append(terms);
   }
 
@@ -825,13 +888,10 @@
     drillHistory.length = 0;
     render();
     const heading = $("guide-step").querySelector("h3");
-    const bounds = heading.getBoundingClientRect();
-    const answer = heading.nextElementSibling.getBoundingClientRect();
-    if (bounds.top < $("navigation").getBoundingClientRect().bottom || answer.bottom > innerHeight) {
-      updateNavOffset();
-      heading.scrollIntoView({ block: "start" });
-    }
-    heading.focus({ preventScroll: true });
+    const answer = $("guide-step").querySelector(".lesson-answer:not([hidden]) > p");
+    const prompt = $("guide-step").querySelector(".prediction h4");
+    const feedback = $("guide-step").querySelector(".prediction-feedback:not(:empty)");
+    focusLesson(feedback ?? heading, answer ?? prompt);
     highlight($("guide-step"));
   }
 
@@ -841,6 +901,52 @@
     tour = undefined;
     restoreView(previous);
     $("guide-start").focus({ preventScroll: true });
+  }
+
+  function checkKey(stop) {
+    return JSON.stringify([stop.path, stop.node, stop.focusPath, stop.check?.question, stop.check?.answer]);
+  }
+
+  function addPrediction(card, answer, stop, next, scenario) {
+    const key = checkKey(stop);
+    const prediction = element("section", undefined, "prediction");
+    const choices = element("div", undefined, "row");
+    const feedback = element("p", undefined, "prediction-feedback");
+    feedback.tabIndex = -1;
+    feedback.setAttribute("role", "status");
+    const reveal = button("Show answer", () => submit(null));
+    const controls = stop.check.choices.map((choice) => button(choice, () => submit(choice)));
+    function paint() {
+      const response = tour.responses.get(key);
+      const shown = tour.responses.has(key);
+      answer.hidden = !shown;
+      next.disabled = !shown;
+      controls.forEach((control, index) => {
+        control.setAttribute("aria-pressed", String(shown && response === stop.check.choices[index]));
+        if (shown) control.setAttribute("aria-disabled", "true");
+      });
+      reveal.hidden = shown;
+      if (shown) {
+        const result = response === stop.check.answer ? "Correct."
+          : response === null ? "Answer." : "That choice takes a different path.";
+        const outcome = /[.!?]$/.test(stop.check.answer) ? stop.check.answer : stop.check.answer + ".";
+        feedback.textContent = result + " " + outcome
+          + (stop.check.explanation ? " " + stop.check.explanation : "");
+      }
+    }
+    function submit(choice) {
+      if (tour.responses.has(key)) return;
+      tour.responses.set(key, choice);
+      paint();
+      renderPosition(scenario);
+      saveLocation();
+      focusLesson(feedback, answer.querySelector("p"));
+      highlight(answer);
+    }
+    choices.append(...controls, reveal);
+    prediction.append(element("h4", stop.check.question), choices, feedback);
+    card.append(prediction);
+    paint();
   }
 
   function renderTour(scenario) {
@@ -865,26 +971,17 @@
     const levelName = { network: "Network", data: "Data and handlers", code: "Code" }[stop.kind];
     const heading = element("h3", stop.question);
     heading.tabIndex = -1;
-    card.append(element("p", "Walkthrough step " + (tour.index + 1) + " of " + tour.stops.length + " · " + levelName),
-      heading, element("p", stop.answer));
+    card.append(element("p", "Walkthrough step " + (tour.index + 1) + " of " + tour.stops.length + " · " + levelName), heading);
+    const answer = element("div", undefined, "lesson-answer");
+    answer.append(element("p", stop.answer));
+    addStepDetails(answer, stop);
     const last = tour.index + 1 === tour.stops.length;
     const next = button(last ? "Finish walkthrough" : "Next step", () => last ? endTour() : moveTour(tour.index + 1));
     next.className = "primary";
     if (stop.check) {
-      const answers = element("div", undefined, "row");
-      const feedback = element("p");
-      feedback.setAttribute("role", "status");
-      next.disabled = !tour.passed.has(tour.index);
-      for (const choice of stop.check.choices) {
-        answers.append(button(choice, () => {
-          const correct = choice === stop.check.answer;
-          if (correct) tour.passed.add(tour.index);
-          next.disabled = !tour.passed.has(tour.index);
-          feedback.textContent = correct ? "You found it." : "Read the answer above and try again.";
-        }));
-      }
-      card.append(element("h4", stop.check.question), answers, feedback);
+      addPrediction(card, answer, stop, next, scenario);
     }
+    card.append(answer);
     const previous = button("Previous step", () => moveTour(tour.index - 1));
     previous.disabled = tour.index === 0;
     const showRecap = button("Picture so far", () => {
@@ -1059,7 +1156,7 @@
     const scenario = scenarioFor(scenarioId);
     const stops = planWalkthrough(scenario, activeGraphs(scenario), $("guide-level").value);
     if (!stops.length) return;
-    tour = { stops, index: 0, previous: viewState(), previousHistory: [...drillHistory], passed: new Set() };
+    tour = { stops, index: 0, previous: viewState(), previousHistory: [...drillHistory], responses: new Map() };
     moveTour(0);
   });
   function updateNavOffset() {
@@ -1077,7 +1174,8 @@
       && stop.rootStep === saved.rootStep && stop.path.join("/") === saved.path.join("/"));
     if (index < 0) return false;
     $("guide-level").value = saved.level;
-    tour = { stops, index, previous: saved.previous, previousHistory: saved.previousHistory, passed: new Set() };
+    tour = { stops, index, previous: saved.previous, previousHistory: saved.previousHistory,
+      responses: new Map(saved.responses ?? []) };
     moveTour(index);
     return true;
   }

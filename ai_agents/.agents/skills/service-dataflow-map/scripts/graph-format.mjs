@@ -128,11 +128,22 @@ function validateSequence(sequence, path, nodeIds) {
   for (const [index, step] of sequence.entries()) {
     const where = `${path}[${index}]`;
     named(step, where, ["question", "answer"]);
+    if (step.terms !== undefined) validateFields(step.terms, `${where}.terms`);
+    if (step.example !== undefined) {
+      list(step.example, `${where}.example`);
+      for (const [index, state] of step.example.entries()) {
+        const location = `${where}.example[${index}]`;
+        named(state, location, ["address", "format", "text"]);
+        evidence(state.evidence, `${location}.evidence`);
+      }
+    }
+    if (step.failure !== undefined) named(step.failure, `${where}.failure`, ["attempt", "outcome"]);
     optionalText(step.path, `${where}.path`);
     if (step.drill !== undefined) check(typeof step.drill === "boolean", `${where}.drill`, "expected a boolean");
     if (step.node !== undefined) reference(step.node, nodeIds, `${where}.node`);
     if (step.check !== undefined) {
       named(step.check, `${where}.check`, ["question", "answer"]);
+      optionalText(step.check.explanation, `${where}.check.explanation`);
       list(step.check.choices, `${where}.check.choices`);
       check(step.check.choices.length >= 2 && new Set(step.check.choices).size === step.check.choices.length,
         `${where}.check.choices`, "provide at least two distinct options");
@@ -168,6 +179,8 @@ function validateSnapshot(snapshot, root) {
     id(scenario.id, `${where}.id`, scenarioIds);
     reference(scenario.graph, graphIds, `${where}.graph`);
     optionalText(scenario.problem, `${where}.problem`);
+    optionalText(scenario.example, `${where}.example`);
+    optionalText(scenario.takeaway, `${where}.takeaway`);
     const graphNodes = new Set(snapshot.graphs[scenario.graph].nodes.map((node) => node.id));
     validateSequence(scenario.sequence, `${where}.sequence`, graphNodes);
     for (const edge of snapshot.graphs[scenario.graph].edges) {

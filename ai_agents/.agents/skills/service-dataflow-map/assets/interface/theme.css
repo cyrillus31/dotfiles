@@ -131,9 +131,21 @@
   #recap dd { margin:.12rem 0; color:var(--ink); font-size:.9rem }
   #guide-step { padding:.75rem .85rem }
   #guide-step h3 { margin:.4rem 0 }
-  #guide-step h3, #recap-title { scroll-margin-top:var(--nav-offset,8rem) }
+  #guide-step h3, #recap-title, .prediction-feedback { scroll-margin-top:var(--nav-offset,8rem) }
   #guide-step p { margin:.4rem 0 }
   #guide-step [role="status"] { color:var(--blue) }
+  .lesson-details { margin:.55rem 0 .2rem; border:1px solid var(--border); padding:.45rem .6rem; border-radius:6px }
+  .lesson-details summary { cursor:pointer; color:var(--blue); font-weight:600 }
+  .lesson-details h4, .prediction h4 { margin:.55rem 0 .3rem }
+  .lesson-details dl { display:grid; grid-template-columns:minmax(5rem, min(40%, 11rem)) 1fr; gap:.3rem .55rem; margin:.35rem 0 }
+  .lesson-details dt { color:var(--blue); overflow-wrap:anywhere }
+  .lesson-details dd { margin:0; overflow-wrap:anywhere }
+  .lesson-details section { margin-top:.55rem }
+  .lesson-details pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:.45rem; margin:.3rem 0; background:var(--background); border-radius:5px; font-size:.78rem }
+  .lesson-details ul { margin:.25rem 0 .5rem; padding-left:1rem; overflow-wrap:anywhere }
+  .prediction { margin:.5rem 0; padding:.15rem 0 .4rem }
+  .prediction-feedback:empty { display:none }
+  #guide-step .lesson-answer { padding:.12rem .35rem; border-radius:6px }
   .updated { outline:2px solid var(--blue); outline-offset:-2px; animation:map-update 1.4s ease-out both }
   @keyframes map-update { from { background-color:#1f3c4c } }
   @media(prefers-reduced-motion:reduce) { .updated { animation:none } }

@@ -23,3 +23,13 @@ function planWalkthrough(scenario, graphs, level) {
   add(scenario.sequence, scenario.graph, [], null, undefined, new Set());
   return stops;
 }
+
+function matchWalkthroughStop(stop, otherStops) {
+  if (!stop.node) return undefined;
+  const candidates = otherStops.filter((item) => item.node === stop.node && item.kind === stop.kind
+    && item.path.join("/") === stop.path.join("/"));
+  const scoped = candidates.filter((item) => item.focusPath === stop.focusPath);
+  if (scoped.length === 1) return scoped[0];
+  if (candidates.length === 1 && (!stop.focusPath || !candidates[0].focusPath)) return candidates[0];
+  return undefined;
+}

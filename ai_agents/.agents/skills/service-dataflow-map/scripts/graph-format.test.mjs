@@ -10,6 +10,7 @@ import { readMapInput } from "./graph-input.mjs";
 const example = JSON.parse(await readFile(new URL("../examples/shipment-graph.json", import.meta.url), "utf8"));
 const tourSource = await readFile(new URL("../assets/graph/tour.js", import.meta.url), "utf8");
 const planWalkthrough = runInNewContext(tourSource + "\nplanWalkthrough");
+const matchWalkthroughStop = runInNewContext(tourSource + "\nmatchWalkthroughStop");
 
 test("the review renders both snapshots without external resources", async () => {
   const page = await renderGraphMap(example);
@@ -97,6 +98,19 @@ test("the guided path visits each route into a shared detail graph", () => {
   const stops = planWalkthrough(scenario, graphs, "data");
   assert.deepEqual(Array.from(stops, (stop) => [stop.rootStep, stop.node, stop.focusPath]),
     [[1, "handler", "save-job"], [1, "jobs", "save-job"], [3, "audit", "audit-job"]]);
+});
+
+test("a walkthrough comparison pairs only the same node and route", () => {
+  const plan = (snapshot) => planWalkthrough(snapshot.scenarios[0], snapshot.graphs, "all");
+  const method = plan(example).find((step) => step.kind === "network" && step.node === "post-shipment");
+  assert.match(matchWalkthroughStop(method, plan(example.base)).answer, /waits for the carrier/);
+  const code = plan(example).find((step) => step.kind === "code");
+  assert.equal(matchWalkthroughStop(code, plan(example.base)), undefined);
+  const routeA = { ...method, focusPath: "first-path" };
+  const routeB = { ...method, focusPath: "second-path" };
+  assert.equal(matchWalkthroughStop(routeA, [routeB, routeA]), routeA);
+  assert.equal(matchWalkthroughStop(routeA, [routeB]), undefined);
+  assert.equal(matchWalkthroughStop(method, [routeA, routeB]), undefined);
 });
 
 test("an arrow can clear a node between its endpoints", async () => {

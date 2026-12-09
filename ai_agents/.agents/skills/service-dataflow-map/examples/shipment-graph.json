@@ -15,19 +15,33 @@
       "id": "ship-order",
       "title": "Send an order to the carrier",
       "problem": "How can you submit an order for shipment and get a reference for the request?",
+      "example": "Order example-order-17 and its shipment job example-job-42. The values are illustrative.",
+      "takeaway": "The checkout API returns example-job-42 after it saves the pending job. The dispatch worker sends the order to the carrier later.",
       "goal": "Submit example-order-17 and receive proof that the system recorded the request.",
       "graph": "shipment",
       "sequence": [
         {
           "question": "Who starts the shipment?",
           "answer": "The checkout browser sends example-order-17 to Checkout API.",
-          "node": "browser"
+          "node": "browser",
+          "example": [
+            {"address": "Checkout API · POST /shipments request", "format": "Illustrative JSON", "text": "{\"order_id\":\"example-order-17\"}"}
+          ]
         },
         {
           "question": "When can the API reply?",
           "answer": "The API saves a job in Postgres, then returns its ID to the browser.",
           "node": "post-shipment",
-          "path": "save-job"
+          "path": "save-job",
+          "terms": {"shipment_job_id": "The browser's reference to the job the checkout API saved."},
+          "failure": {
+            "attempt": "Return example-job-42 as soon as the handler creates the job in memory.",
+            "outcome": "If the handler stops before writing the row, the browser has a reference that the worker cannot find."
+          },
+          "example": [
+            {"address": "Checkout Postgres · shipment_jobs row", "format": "Illustrative JSON representation", "text": "{\"id\":\"example-job-42\",\"order_id\":\"example-order-17\",\"state\":\"pending\"}"},
+            {"address": "Checkout API · POST /shipments response", "format": "Illustrative HTTP 202 and JSON", "text": "{\"shipment_job_id\":\"example-job-42\"}"}
+          ]
         },
         {
           "question": "Who sends the shipment?",
@@ -130,7 +144,8 @@
           "check": {
             "question": "Which ID identifies the saved job?",
             "choices": ["example-job-42", "example-order-17"],
-            "answer": "example-job-42"
+            "answer": "example-job-42",
+            "explanation": "The checkout database stores the job reference in shipment_jobs.id and the original request reference in shipment_jobs.order_id."
           }
         }
       ],
