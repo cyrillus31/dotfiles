@@ -19,17 +19,6 @@ function compareGraphChangeRows(beforeGraphs, afterGraphs, root, initialPath = [
         context + " · " + name, old, current);
     }
   }
-  function sampleFields(payload) {
-    try {
-      const value = JSON.parse(payload?.text);
-      const first = Array.isArray(value) ? value[0] : value;
-      if (!first || typeof first !== "object" || Array.isArray(first)) return null;
-      return Object.fromEntries(Object.entries(first).map(([name, field]) =>
-        [name, field === null ? "null" : Array.isArray(field) ? "array" : typeof field]));
-    } catch {
-      return null;
-    }
-  }
   function visit(id, path) {
     if (visited.has(id)) return;
     visited.add(id);
@@ -74,13 +63,9 @@ function compareGraphChangeRows(beforeGraphs, afterGraphs, root, initialPath = [
           const state = !old ? "added" : !current ? "removed" : "changed";
           if ((left?.fields || !old) && (right?.fields || !current)) {
             fields(left?.fields, right?.fields, context, emit);
-          } else {
-            const leftExample = sampleFields(left);
-            const rightExample = sampleFields(right);
-            if (leftExample && rightExample) fields(leftExample, rightExample, context + " example", emit);
           }
           if (left && right && left.format !== right.format) emit("changed", context + " format", left.format, right.format);
-          if (left?.text !== right?.text) emit(state, context + " example", left?.text, right?.text);
+          if (left?.text !== right?.text) add("Example values changed", state, context + " example", left?.text, right?.text);
         }
         for (const detail of new Set([current?.detail, old?.detail].filter(Boolean))) {
           visit(detail, [...path, { node: item.id, graph: detail }]);

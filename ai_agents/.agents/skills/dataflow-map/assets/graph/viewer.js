@@ -165,7 +165,7 @@
         if (tour) {
           const { kind, path, node, rootStep } = tour.stops[tour.index];
           sessionStorage.setItem(tourStorage, JSON.stringify({ scenarioId, mode, kind, path, node, rootStep,
-            previous: tour.previous, previousHistory: tour.previousHistory, responses: [...tour.responses] }));
+            depth: tour.depth, previous: tour.previous, previousHistory: tour.previousHistory, responses: [...tour.responses] }));
           fragment.set("walkthrough", "1");
         } else sessionStorage.removeItem(tourStorage);
       } catch {}
@@ -857,7 +857,7 @@
     const intro = $("level-intro");
     const graph = scenario && (activeGraphs(scenario)[graphId] ?? map.base?.graphs[graphId]);
     intro.hidden = !graphDepth || !graph;
-    intro.querySelector("h4").textContent = graph?.problem ?? "What happens inside this operation?";
+    intro.querySelector("h4").hidden = true;
     $("level-description").textContent = graph?.description ?? "";
     if ($("position").hidden) return;
     const steps = scenario.sequence;
@@ -867,7 +867,7 @@
     const place = index < 0 ? "Overview · " + steps.length + " steps"
       : "Flow step " + (index + 1) + " of " + steps.length;
     $("position").textContent = level + " · " + place + (focus ? " · Focused path" : "");
-    $("canvas-title").textContent = graphDepth ? "Inside " + $("breadcrumbs").lastElementChild.textContent : level + " map";
+    $("canvas-title").textContent = graphDepth ? (graph?.problem ?? "What happens at " + $("breadcrumbs").lastElementChild.textContent + "?") : level + " map";
     $("level-origin").textContent = index < 0 ? scenario.title : "From step " + (index + 1) + " · " + steps[index]?.question;
     if (!tour) return;
     const terms = element("dl");
@@ -879,7 +879,7 @@
     const next = tour.stops[tour.index + 1];
     add("What are we trying to do?", scenario.problem ?? scenario.goal);
     add("Which example are we following?", scenario.example);
-    add("Where are we?", level + " · " + place + (parent ? " · Inside " + parent.label : ""));
+    add("Where are we?", level + " · " + place + (parent ? " · From " + parent.label : ""));
     if (parent) add("Which question does this detail answer?", parent.question);
     if (prior) add("What did we just learn?", prior.answer);
     if (next) add("What comes next?", next.question);
@@ -982,6 +982,7 @@
     $("guide-content").hidden = !tour;
     nav.hidden = !tour;
     start.hidden = Boolean(tour);
+    $("guide-full").hidden = Boolean(tour) || !scenario.sequence.some(step => activeGraphs(scenario)[scenario.graph].nodes.find(node => node.id === step.node)?.detail);
     if (!tour) return;
     const stop = tour.stops[tour.index];
     const levelName = { network: "Network", data: "Data and handlers", code: "Code" }[stop.kind];
@@ -998,6 +999,15 @@
       addPrediction(card, answer, stop, next, scenario);
     }
     card.append(answer);
+    if (tour.depth !== "all" && !stop.path.length) {
+      const expanded = tourStops(scenario, stop.rootStep);
+      if (expanded.some(item => item.path.length)) answer.append(button("Trace this step", () => {
+        tour.depth = stop.rootStep;
+        tour.stops = expanded;
+        moveTour(expanded.findIndex(item => item.rootStep === stop.rootStep) + 1);
+      }));
+    }
+    if (stop.path.length && tour.depth !== "all" && !last && tour.stops[tour.index + 1].rootStep !== stop.rootStep) next.textContent = "Continue to question " + (stop.rootStep + 2);
     const previous = button("Previous step", () => moveTour(tour.index - 1));
     previous.disabled = tour.index === 0;
     const showRecap = button("Picture so far", () => {
@@ -1031,11 +1041,12 @@
     const groups = $("change-groups");
     groups.replaceChildren();
     for (const group of ["Endpoints", "Calls and transfers", "Data fields", "Database tables and columns · whole review",
-      "Storage in this flow", "Other nodes and code"]) {
+      "Storage in this flow", "Other nodes and code", "Example values changed"]) {
       const entries = rows.filter((row) => row.group === group);
       if (!entries.length) continue;
-      const section = element("section", undefined, "change-group");
-      section.append(element("h4", group + " (" + entries.length + ")"));
+      const examples = group === "Example values changed";
+      const section = element(examples ? "details" : "section", undefined, "change-group");
+      section.append(element(examples ? "summary" : "h4", group + " (" + entries.length + ")"));
       const items = element("ul", undefined, "change-list");
       for (const row of entries) {
         const item = element("li");
@@ -1043,7 +1054,9 @@
         const title = element("p");
         title.append(element("span", row.state, "tag " + row.state), element("strong", row.label));
         item.append(title);
-        if (substantial(row.before) || substantial(row.after)) {
+        if (examples) {
+          item.append(element("pre", row.before ?? "—"), element("pre", row.after ?? "—"));
+        } else if (substantial(row.before) || substantial(row.after)) {
           const details = element("details", undefined, "payload-details");
           const values = element("div", undefined, "change-values");
           for (const [version, value] of [["Before", row.before], ["After", row.after]]) {
@@ -1176,13 +1189,18 @@
     } else showGraph();
   });
   $("change-scope").addEventListener("change", renderChanges);
-  $("guide-start").addEventListener("click", () => {
+  function tourStops(scenario, depth) {
+    return planWalkthrough(scenario, activeGraphs(scenario)).filter(stop => depth === "all" || !stop.path.length || stop.rootStep === depth);
+  }
+  function startTour(depth) {
     const scenario = scenarioFor(scenarioId);
-    const stops = planWalkthrough(scenario, activeGraphs(scenario));
+    const stops = tourStops(scenario, depth);
     if (!stops.length) return;
-    tour = { stops, index: 0, previous: viewState(), previousHistory: [...drillHistory], responses: new Map() };
+    tour = { stops, depth, index: 0, previous: viewState(), previousHistory: [...drillHistory], responses: new Map() };
     moveTour(0);
-  });
+  }
+  $("guide-start").onclick = () => startTour("overview");
+  $("guide-full").onclick = () => startTour("all");
   function updateNavOffset() {
     document.documentElement.style.setProperty("--nav-offset", ($("navigation").offsetHeight + 12) + "px");
   }
@@ -1193,11 +1211,12 @@
     if (!saved || saved.scenarioId !== scenarioId || saved.mode !== mode || mode === "diff") return false;
     const scenario = scenarioFor(scenarioId);
     if (!scenario) return false;
-    const stops = planWalkthrough(scenario, activeGraphs(scenario));
+    const depth = saved.depth ?? "all";
+    const stops = tourStops(scenario, depth);
     const index = stops.findIndex((stop) => stop.kind === saved.kind && stop.node === saved.node
       && stop.rootStep === saved.rootStep && stop.path.join("/") === saved.path.join("/"));
     if (index < 0) return false;
-    tour = { stops, index, previous: saved.previous, previousHistory: saved.previousHistory,
+    tour = { stops, depth, index, previous: saved.previous, previousHistory: saved.previousHistory,
       responses: new Map(saved.responses ?? []) };
     moveTour(index);
     return true;
