@@ -68,8 +68,8 @@
 
   function showGraph() {
     const title = $("canvas-title");
-    title.scrollIntoView({ block: "nearest" });
-    title.focus({ preventScroll: true });
+    const intro = $("level-intro");
+    focusLesson(title, intro.hidden ? title : intro);
     highlight(title);
   }
 
@@ -244,18 +244,15 @@
     $("inspector-home").append($("item-inspector"));
     list.replaceChildren();
     for (const [index, item] of (scenario?.sequence ?? []).entries()) {
-      const li = element("li");
+      const li = element("li", undefined, "sequence-step");
       if (item.node) {
         const answer = element("div", undefined, "step-answer");
         answer.id = "step-answer-" + index;
         answer.hidden = true;
-        answer.append(element("p", item.answer));
         addStepDetails(answer, { ...item, kind: "network", path: [], focusPath: item.path });
         const actions = element("div", undefined, "row");
         actions.append(button("Show on map", showGraph));
-        const details = element("details", undefined, "inspect-step");
-        details.append(element("summary", "Inspect this step"));
-        answer.append(actions, details);
+        answer.append(actions, element("div", undefined, "inspect-step"));
         const entry = button(item.question, () => {
           const close = inlineIndex === index;
           const changeDepth = graphDepth > 0;
@@ -265,11 +262,12 @@
           if (!close) highlight($(answer.id));
         });
         entry.dataset.sequenceIndex = index;
+        entry.className = "step-toggle";
         entry.setAttribute("aria-controls", answer.id);
         entry.setAttribute("aria-expanded", "false");
-        li.append(entry, answer);
+        li.append(entry, element("p", item.answer, "step-refresher"), answer);
       } else {
-        li.append(element("strong", item.question), element("p", item.answer));
+        li.append(element("strong", item.question), element("p", item.answer, "step-refresher"));
       }
       list.append(li);
     }
@@ -611,9 +609,18 @@
     }
   }
 
-  function addValue(parent, title, value) {
+  function substantial(value) {
+    return Boolean(value && (value.length > 160 || value.split("\n").length > 3));
+  }
+
+  function addValue(parent, title, value, fold = false) {
     if (!value) return;
-    parent.append(element("h3", title + " · " + value.format), element("pre", value.text));
+    const label = title + " · " + value.format;
+    if (fold && substantial(value.text)) {
+      const details = element("details", undefined, "payload-details");
+      details.append(element("summary", label), element("pre", value.text));
+      parent.append(details);
+    } else parent.append(element("h4", label), element("pre", value.text));
   }
 
   function addEvidence(parent, sources) {
@@ -647,21 +654,23 @@
     const comparison = other && other.answer !== stop.answer;
     if (!terms.length && !stop.example?.length && !stop.failure && !comparison) return;
 
-    const details = element("details", undefined, "lesson-details");
-    details.append(element("summary", "What explains this step?"));
+    const details = element("div", undefined, "lesson-details");
     if (terms.length) {
       const definitions = element("dl");
       for (const [term, meaning] of terms) definitions.append(element("dt", term), element("dd", meaning));
       details.append(element("h4", "What do these terms mean?"), definitions);
     }
     if (stop.example?.length) {
-      details.append(element("h4", "What data can I follow?"));
+      const expanded = stop.example.length > 1 || stop.example.some((state) => substantial(state.text));
+      const examples = element(expanded ? "details" : "div", undefined, "payload-details");
+      examples.append(element(expanded ? "summary" : "h4", expanded ? "See example data and sources" : "What data can I follow?"));
       for (const state of stop.example) {
         const excerpt = element("section");
         addValue(excerpt, state.address, state);
         addEvidence(excerpt, state.evidence);
-        details.append(excerpt);
+        examples.append(excerpt);
       }
+      details.append(examples);
     }
     if (stop.failure) {
       details.append(element("h4", "Where would the obvious approach fail?"),
@@ -684,16 +693,16 @@
       ? "What does " + item.label + " do here?" : "What moves on this call?")));
     if (item.description) parent.append(element("p", item.description));
     if (item.kind) {
-      addValue(parent, "Structure", item.schema);
+      addValue(parent, "Structure", item.schema, true);
       if (item.code) {
-        addValue(parent, "Code", { format: item.code.language, text: item.code.source });
+        addValue(parent, "Code", { format: item.code.language, text: item.code.source }, true);
         parent.append(element("p", item.code.why));
       }
     } else {
       const label = (id) => nodes.find((entry) => entry.item.id === id)?.item.label ?? id;
       parent.append(element("p", label(item.from) + " → " + label(item.to)));
-      addValue(parent, "Request or message", item.request);
-      addValue(parent, "Response", item.response);
+      addValue(parent, "Request or message", item.request, true);
+      addValue(parent, "Response", item.response, true);
     }
     addEvidence(parent, item.evidence);
   }
@@ -846,10 +855,10 @@
     body.replaceChildren();
     $("position").hidden = !scenario || !visibleGraph;
     const intro = $("level-intro");
-    const graph = scenario && activeGraphs(scenario)[graphId];
+    const graph = scenario && (activeGraphs(scenario)[graphId] ?? map.base?.graphs[graphId]);
     intro.hidden = !graphDepth || !graph;
-    intro.querySelector("h3").textContent = graph?.problem ?? "What happens inside this operation?";
-    intro.querySelector("p").textContent = graph?.description ?? "";
+    intro.querySelector("h4").textContent = graph?.problem ?? "What happens inside this operation?";
+    $("level-description").textContent = graph?.description ?? "";
     if ($("position").hidden) return;
     const steps = scenario.sequence;
     const index = rootIndex(scenario);
@@ -858,7 +867,8 @@
     const place = index < 0 ? "Overview · " + steps.length + " steps"
       : "Flow step " + (index + 1) + " of " + steps.length;
     $("position").textContent = level + " · " + place + (focus ? " · Focused path" : "");
-    $("canvas-title").textContent = level + " map";
+    $("canvas-title").textContent = graphDepth ? "Inside " + $("breadcrumbs").lastElementChild.textContent : level + " map";
+    $("level-origin").textContent = index < 0 ? scenario.title : "From step " + (index + 1) + " · " + steps[index]?.question;
     if (!tour) return;
     const terms = element("dl");
     const add = (label, description) => {
@@ -1024,25 +1034,31 @@
       "Storage in this flow", "Other nodes and code"]) {
       const entries = rows.filter((row) => row.group === group);
       if (!entries.length) continue;
-      const details = element("details", undefined, "change-group");
-      details.open = !["Storage in this flow", "Other nodes and code"].includes(group);
-      details.append(element("summary", group + " (" + entries.length + ")"));
+      const section = element("section", undefined, "change-group");
+      section.append(element("h4", group + " (" + entries.length + ")"));
       const items = element("ul", undefined, "change-list");
       for (const row of entries) {
         const item = element("li");
-        const detail = element("details", undefined, "change");
-        const summary = element("summary");
-        summary.append(element("span", row.state, "tag " + row.state), element("span", row.label));
-        if (row.state === "changed" && [row.before, row.after].every((value) => value?.length < 85 && !value.includes("\n"))) {
-          summary.append(element("small", row.before + " → " + row.after));
+        item.className = "change";
+        const title = element("p");
+        title.append(element("span", row.state, "tag " + row.state), element("strong", row.label));
+        item.append(title);
+        if (substantial(row.before) || substantial(row.after)) {
+          const details = element("details", undefined, "payload-details");
+          const values = element("div", undefined, "change-values");
+          for (const [version, value] of [["Before", row.before], ["After", row.after]]) {
+            const snapshot = element("section");
+            snapshot.append(element("h5", version), element("pre", value ?? "—"));
+            values.append(snapshot);
+          }
+          details.append(element("summary", "See before and after"), values);
+          item.append(details);
+        } else if (row.state === "changed") {
+          item.append(element("small", (row.before ?? "—") + " → " + (row.after ?? "—")));
+        } else {
+          const value = row.after ?? row.before;
+          if (value && value !== row.label && !row.label.startsWith(value + " · ")) item.append(element("small", value));
         }
-        const values = element("div", undefined, "change-values");
-        for (const [version, value] of [["Before", row.before], ["After", row.after]]) {
-          const snapshot = element("section");
-          snapshot.append(element("h4", version), element("pre", value ?? "—"));
-          values.append(snapshot);
-        }
-        detail.append(summary, values);
         for (const source of row.evidence ?? []) {
           const link = source.url ? element("a", source.label) : element("span", source.label);
           if (source.url) {
@@ -1050,10 +1066,10 @@
             link.target = "_blank";
             link.rel = "noopener noreferrer";
           }
-          detail.append(link);
+          item.append(link);
         }
         if (row.path) {
-          detail.append(button("Show on map", () => {
+          item.append(button("Show on map", () => {
             scenarioId = row.scenario;
             trail = row.path.map((step) => step.node);
             detailTargets = row.path.map((step) => step.graph);
@@ -1066,11 +1082,10 @@
             showGraph();
           }));
         }
-        item.append(detail);
         items.append(item);
       }
-      details.append(items);
-      groups.append(details);
+      section.append(items);
+      groups.append(section);
     }
   }
 
@@ -1153,8 +1168,12 @@
     tour = undefined;
     if (drillHistory.length) restoreView(drillHistory.pop());
     else openDepth(graphDepth - 1);
-    $("navigation").focus({ preventScroll: true });
-    highlight($("navigation"));
+    const origin = inlineIndex === null ? null
+      : $("sequence").querySelector('[data-sequence-index="' + inlineIndex + '"]');
+    if (origin) {
+      focusLesson(origin, origin);
+      highlight(origin);
+    } else showGraph();
   });
   $("change-scope").addEventListener("change", renderChanges);
   $("guide-start").addEventListener("click", () => {

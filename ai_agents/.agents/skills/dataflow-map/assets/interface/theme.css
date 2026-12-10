@@ -22,9 +22,9 @@
   h3 { font-size:1rem }
   a { color:var(--blue); overflow-wrap:anywhere }
   button,input,select { font:inherit; color:inherit }
-  button,select { background:var(--surface); border:1px solid var(--border); border-radius:7px }
-  button { cursor:pointer; text-align:left; padding:.35rem .6rem }
-  button:hover { background:var(--raised) }
+  select { background:var(--surface); border:1px solid var(--border); border-radius:7px }
+  button { cursor:pointer; text-align:left; padding:.35rem .6rem; color:#c8ecff; background:#1e3443; border:1px solid #4e7184; border-radius:7px }
+  button:not(:disabled):hover { background:#294b5e; border-color:var(--blue) }
   button[aria-pressed=true],button[aria-current=true] { background:var(--blue-deep); border-color:#387389 }
   button:disabled { opacity:.52; cursor:default }
   :focus-visible { outline:2px solid var(--blue); outline-offset:2px }
@@ -56,7 +56,7 @@
   .canvas-foot { padding:.55rem .7rem; border-bottom:1px solid var(--border); display:flex; gap:.55rem; flex-wrap:wrap; align-items:center; justify-content:space-between }
   #legend { color:var(--muted); font-size:.75rem; display:flex; flex-wrap:wrap; gap:.65rem }
   #filters { color:var(--muted); font-size:.84rem; margin:.65rem 0 }
-  #filters summary,.sequence summary,.revisions summary { cursor:pointer }
+  #filters summary,.revisions summary { cursor:pointer }
   #filter-list { margin-top:.5rem; display:flex; flex-wrap:wrap; gap:.3rem .85rem }
   #filter-list label { display:flex; align-items:center; gap:.32rem }
   #filter-list input { accent-color:var(--blue) }
@@ -73,15 +73,15 @@
   .inspector .direct button { font-size:.8rem }
   .sequence { padding:.55rem .8rem }
   .sequence ol { margin:.45rem 0; padding-left:1.55rem }
-  .sequence li { margin:.28rem 0; padding-left:.15rem; font-size:.9rem }
-  .sequence p { color:var(--muted); margin:.12rem 0 }
+  .sequence-step { margin:.55rem 0; padding-left:.15rem; font-size:.9rem }
   .sequence button { padding:.24rem .42rem }
   .sequence button[aria-current=true] { color:var(--blue) }
-  .sequence li > button { display:block; width:100%; padding:.45rem .55rem }
+  .sequence .step-toggle { display:flex; align-items:center; justify-content:space-between; gap:.55rem; width:100%; padding:.42rem .56rem; font-weight:650; scroll-margin-top:var(--nav-offset,8rem) }
+  .step-toggle::after { content:""; flex:none; width:.4rem; height:.4rem; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(-45deg) }
+  .step-toggle[aria-expanded=true]::after { transform:rotate(45deg) }
+  .sequence .step-refresher { margin:.24rem 0 0; padding:0 .12rem; color:var(--muted) }
   .step-answer { margin:.35rem 0 .7rem; padding:.55rem .65rem; border-inline-start:3px solid var(--blue); background:var(--background); border-radius:4px }
   .step-answer .row { margin:.45rem 0 .3rem }
-  .step-answer details { margin-top:.5rem }
-  .step-answer summary { cursor:pointer; color:var(--blue) }
   .tag { font-size:.74rem; font-weight:650 }
   .added { color:var(--added) }
   .changed { color:var(--changed) }
@@ -98,8 +98,11 @@
   }
   #problem { margin:.5rem 0 .3rem; font-size:clamp(1rem,2vw,1.25rem) }
   .question { color:var(--ink); font-weight:650; margin:.35rem 0 }
-  #level-intro { margin:.6rem 0; max-width:76ch }
-  #level-intro p { color:var(--muted); margin-top:.2rem }
+  #level-intro { padding:.35rem .75rem .15rem; overflow-wrap:anywhere }
+  #level-intro h4 { margin:.3rem 0 .15rem }
+  #level-origin { color:var(--blue); font-size:.83rem }
+  #level-description { color:var(--muted); margin-top:.2rem }
+  #level-description:empty { display:none }
   #position { margin:0; color:var(--blue); font-weight:650 }
   #live-update { color:var(--blue); font-size:.87rem }
   #changes { padding:.8rem .9rem; margin:.7rem 0; border:1px solid var(--border); border-radius:9px; background:var(--surface); scroll-margin-top:var(--nav-offset,8rem) }
@@ -108,14 +111,14 @@
   #changes-summary { margin:.2rem 0 .65rem; color:var(--muted) }
   #change-groups { display:grid; gap:.5rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr)); align-items:start }
   .change-group { min-width:0; border:1px solid var(--border); border-radius:7px; padding:.5rem }
-  .change-group > summary { cursor:pointer; font-weight:650 }
+  .change-group > h4 { margin:0; font-size:.95rem }
   .change-list { list-style:none; padding:0; margin:.35rem 0 0; overflow:auto; max-height:18rem; overscroll-behavior:contain }
   .change { background:var(--background); margin:.2rem 0; padding:.35rem .5rem; border-radius:4px; overflow-wrap:anywhere }
-  .change > summary { cursor:pointer }
   .change .tag { display:inline-block; min-width:4.2rem; text-transform:capitalize }
+  .change > button { margin:.3rem 0 0; font-size:.8rem }
   .change small { display:block; color:var(--muted); margin-left:4.2rem }
   .change-values { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.4rem; margin:.45rem 0 }
-  .change-values h4 { margin:0; color:var(--muted); font-size:.8rem }
+  .change-values h5 { margin:0; color:var(--muted); font-size:.8rem }
   .change-values pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:.2rem 0; font-size:.79rem }
   .change > a { display:block; font-size:.8rem; margin:.2rem 0 }
   #guide { border:1px solid var(--border); border-radius:9px; margin:.7rem 0; background:var(--surface) }
@@ -134,8 +137,9 @@
   #guide-step h3, #recap-title, .prediction-feedback { scroll-margin-top:var(--nav-offset,8rem) }
   #guide-step p { margin:.4rem 0 }
   #guide-step [role="status"] { color:var(--blue) }
-  .lesson-details { margin:.55rem 0 .2rem; border:1px solid var(--border); padding:.45rem .6rem; border-radius:6px }
-  .lesson-details summary { cursor:pointer; color:var(--blue); font-weight:600 }
+  .lesson-details { margin:.55rem 0 .2rem }
+  .payload-details { margin:.45rem 0 }
+  .payload-details > summary { cursor:pointer; color:var(--blue); font-weight:600 }
   .lesson-details h4, .prediction h4 { margin:.55rem 0 .3rem }
   .lesson-details dl { display:grid; grid-template-columns:minmax(5rem, min(40%, 11rem)) 1fr; gap:.3rem .55rem; margin:.35rem 0 }
   .lesson-details dt { color:var(--blue); overflow-wrap:anywhere }

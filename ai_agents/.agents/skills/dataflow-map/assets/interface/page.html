@@ -31,7 +31,6 @@
       <div id="live-update" class="row" hidden><span role="status"></span><button type="button" hidden>Apply map update</button></div>
     </div>
     <p id="status" role="status" hidden></p>
-    <div id="level-intro" hidden><h3></h3><p></p></div>
     <section id="changes" aria-labelledby="changes-title" hidden>
       <div class="row change-controls">
         <h3 id="changes-title">What changed?</h3>
@@ -57,6 +56,10 @@
     <div id="board" class="board">
       <div class="canvas-wrap">
         <h3 id="canvas-title" tabindex="-1">Flow map</h3>
+        <div id="level-intro" hidden>
+          <p id="level-origin"></p>
+          <h4></h4><p id="level-description"></p>
+        </div>
         <div class="canvas-foot">
           <div id="legend" aria-label="Graph legend"></div>
           <div class="row" role="group" aria-label="Graph view">
@@ -70,7 +73,7 @@
         <div id="canvas" aria-label="Interactive system graph"></div>
       </div>
       <div class="side">
-        <details class="sequence" id="sequence" open><summary>What happens, in order?</summary><ol></ol></details>
+        <section class="sequence" id="sequence" aria-labelledby="sequence-title"><h3 id="sequence-title">What happens, in order?</h3><ol></ol></section>
         <div id="inspector-home"><aside id="item-inspector" class="inspector" tabindex="-1" aria-label="Selection details">
           <label id="selection-control" class="selection" for="selection"><span class="tool-label">Select a node or call</span><br><select id="selection"></select></label>
           <div id="inspector"></div>
