@@ -1,9 +1,9 @@
 ---
-name: service-dataflow-map
-description: Create an interactive, source-backed system map or merge request comparison. Start from a user task, follow network calls between grouped service endpoints, then open handlers, storage, and code at the same point in the sequence. Use when someone asks for a visual system walkthrough, architecture map, data flow, or before-and-after review.
+name: dataflow-map
+description: Create an interactive, source-backed map of how data moves in a system, feature, or merge request. Follow a task from its trigger through calls, transformations, storage, and its outcome. Compare before and after, or teach one flow as a guided walkthrough.
 ---
 
-# Service data-flow map
+# Dataflow map
 
 Build a use-case graph plus its editable JSON input. The browser page works independently of a guided walkthrough. Use the top-down structure from walkthrough and the question-and-answer sequence from sequence-construction. A reader can deepen a step without losing the rest of the sequence.
 
@@ -12,7 +12,7 @@ Build a use-case graph plus its editable JSON input. The browser page works inde
 3. **Open the operation in place.** Give an endpoint or service a detail graph for the handler that owns the next operation. Show consequential transforms, database writes and reads, queue producers and consumers, and published messages. Explain each rule in a few words. At the code level, show one transformation per node with a short excerpt, its reason, and its source address.
 4. **Verify each snapshot independently.** For existing systems map only the current snapshot. For merge requests use the actual base and head commits and preserve the same IDs where the same operations exist. Add separate nodes and edges for real additions or removals. Include consequential errors and branches at the point where the outcomes diverge. Mark unverified details at the affected operation.
 5. **Write the walkthrough.** Put short questions and answers in execution order, from trigger to response or final action. Link each step to its node. One walkthrough follows each network question into its Data and handlers and Code sequences where needed. Make each detail answer the question of the operation that opens it. Carry one example with stable IDs across those levels. Put plain definitions, exact data, source links, and a failure example where they are needed. At a consequential fork, let the reader predict what happens or reveal the answer. Give the reader one takeaway at the end. See [walkthrough guidance](references/teaching.md).
-6. **Keep a large map navigable.** Use one overview and named user tasks. Keep a task's first graph to the nodes needed to explain its outcome. Reuse path IDs on related nodes at each depth so Focus selection follows the same path. Verify that the reader can move nodes, dim unrelated items, hide parts explicitly, and use Back to recover the previous selection.
+6. **Keep a large map navigable.** Use one overview and named user tasks. Keep a task's first graph to the nodes needed to explain its outcome. A step's inspector shows that step's node. The free map lets the reader select other nodes and calls. Reuse path IDs on related nodes at each depth so Focus selection follows the same path. Verify that the reader can move nodes, dim unrelated items, hide parts explicitly, and use Back to recover the previous selection.
 
 Read [the graph format](references/graph-format.md) and use [the shipment graph](examples/shipment-graph.json) as a small comparison example. See [tooling and sources](references/tooling.md) for layout and protocol conventions.
 

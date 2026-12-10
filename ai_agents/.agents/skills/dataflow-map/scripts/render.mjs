@@ -187,7 +187,7 @@ async function main() {
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   main().catch((error) => {
-    process.stderr.write(`service-dataflow-map: ${error.message}\n`);
+    process.stderr.write(`dataflow-map: ${error.message}\n`);
     process.exitCode = 1;
   });
 }

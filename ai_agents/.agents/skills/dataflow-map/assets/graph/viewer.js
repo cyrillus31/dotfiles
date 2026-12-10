@@ -237,10 +237,10 @@
     $("scenario-title").textContent = (scenario ?? scenarioList.find((item) => item.id === scenarioId))?.title ?? "";
     $("goal").textContent = scenario?.goal || "";
     $("case-problem").textContent = scenario?.problem ?? scenario?.sequence[0]?.question ?? "";
-    $("back").hidden = !graphDepth;
+    $("back").hidden = !graphDepth || Boolean(tour);
     const sequence = $("sequence");
     const list = sequence.querySelector("ol");
-    sequence.hidden = mode === "diff" || !scenario?.sequence?.length;
+    sequence.hidden = Boolean(tour) || mode === "diff" || !scenario?.sequence?.length;
     $("inspector-home").append($("item-inspector"));
     list.replaceChildren();
     for (const [index, item] of (scenario?.sequence ?? []).entries()) {
@@ -276,8 +276,9 @@
     $("breadcrumbs").replaceChildren();
     for (const crumb of path) {
       if (crumb.depth > 0) $("breadcrumbs").append(element("span", "›"));
-      $("breadcrumbs").append(crumb.depth === graphDepth ? element("strong", crumb.label)
-        : button(crumb.label, () => openDepth(crumb.depth)));
+      const current = crumb.depth === graphDepth;
+      $("breadcrumbs").append(current ? element("strong", crumb.label)
+        : tour ? element("span", crumb.label) : button(crumb.label, () => openDepth(crumb.depth)));
     }
     for (const [key, control] of buttons) control.setAttribute("aria-pressed", String(mode === key));
   }
@@ -510,7 +511,9 @@
         dragged.delete(id);
       }
     }
-    network.on("tap", "node, edge", (event) => choose(event.target.id()));
+    network.on("tap", "node, edge", (event) => {
+      if (!tour) choose(event.target.id());
+    });
     let beforeDrag = new Map();
     network.on("grab", "node", ({ target }) => {
       beforeDrag = new Map(Array.from(target.union(target.descendants()).filter((node) => !node.isParent()),
@@ -700,17 +703,22 @@
     const panel = $("inspector");
     select.replaceChildren();
     panel.replaceChildren();
-    const empty = element("option", "Choose an item");
-    empty.value = "";
-    select.append(empty);
+    const stepInspection = Boolean(tour) || inlineIndex !== null;
+    $("selection-control").hidden = stepInspection;
     const records = indexRecords(visibleGraph);
-    for (const [id, { item }] of records) {
-      const option = element("option", (kindNames[item.kind] ?? "Call") + " · " + item.label);
-      option.value = id;
-      option.hidden = network?.getElementById(id).hasClass("excluded") ?? false;
-      select.append(option);
+    if (!stepInspection) {
+      const empty = element("option", "Choose an item");
+      empty.value = "";
+      select.append(empty);
+      for (const [id, { item }] of records) {
+        const option = element("option", (kindNames[item.kind] ?? "Call") + " · " + item.label);
+        option.value = id;
+        option.hidden = network?.getElementById(id).hasClass("excluded") ?? false;
+        select.append(option);
+      }
     }
     const record = records.get(selection);
+    $("item-inspector").hidden = stepInspection && !record;
     panel.parentElement.dataset.selected = String(Boolean(record));
     select.value = record ? selection : "";
     if (!record) {
@@ -719,7 +727,7 @@
     }
     panel.append(element("p", kindNames[record.item.kind] ?? "Call"), element("h3", record.item.label));
     if (record.state && record.state !== "same") panel.append(element("span", record.state, "tag " + record.state));
-    if (record.item.detail || record.before?.detail) {
+    if (!tour && (record.item.detail || record.before?.detail)) {
       const actions = element("div", undefined, "row actions");
       actions.append(button("Open " + (graphDepth ? "code flow" : "internal flow"), () => openDetail(record.item.id)));
       panel.append(actions);
@@ -735,7 +743,7 @@
     } else {
       addDetails(panel, record.item, visibleGraph.nodes);
     }
-    if (record.item.kind) {
+    if (!stepInspection && record.item.kind) {
       addNavigation(panel, "Inside this service", visibleGraph.nodes
         .filter(({ item }) => item.parent === record.item.id), "n:");
       addNavigation(panel, "Calls for this node", visibleGraph.edges
@@ -749,7 +757,7 @@
     section.append(element("h3", title));
     for (const { item } of entries) {
       const id = prefix + item.id;
-      const control = button(item.label, () => choose(id, false, inlineIndex));
+      const control = button(item.label, () => choose(id));
       control.disabled = network.getElementById(id).hasClass("excluded");
       section.append(control);
     }
@@ -1123,7 +1131,7 @@
     $("modes").append(control);
   }
   $("selection").addEventListener("change", (event) => {
-    choose(event.currentTarget.value, false, inlineIndex);
+    choose(event.currentTarget.value);
     highlight($("inspector"));
   });
   $("fit").addEventListener("click", () => network?.fit(network.elements(":visible"), 35));

@@ -52,4 +52,4 @@ const server = createServer(async (request, response) => {
     else send(response, 422, "text/plain", "The map could not be loaded.\n" + error.message);
   }
 });
-server.listen(port, values.host, () => console.log("Service data-flow map on " + values.host + ":" + port));
+server.listen(port, values.host, () => console.log("Dataflow map on " + values.host + ":" + port));
