@@ -1,7 +1,7 @@
 // A tour follows authored question-answer steps. Nested steps retain their owner in the root sequence.
-function planWalkthrough(scenario, graphs, level) {
+function planWalkthrough(scenario, graphs) {
   const stops = [];
-  function add(sequence, graphId, path, parentStep, focusPath, ancestors) {
+  function add(sequence, graphId, path, parent, focusPath, ancestors) {
     if (ancestors.has(graphId)) return;
     const graph = graphs[graphId];
     const nextAncestors = new Set(ancestors).add(graphId);
@@ -9,14 +9,15 @@ function planWalkthrough(scenario, graphs, level) {
     for (const [index, item] of sequence.entries()) {
       const node = graph.nodes.find((candidate) => candidate.id === item.node);
       if (scope && node && !node.paths?.includes(focusPath)) continue;
-      const rootStep = parentStep ?? index;
+      const rootStep = parent?.rootStep ?? index;
       const depth = path.length;
       const kind = depth === 0 ? "network" : depth === 1 ? "data" : "code";
       const activePath = item.path ?? focusPath;
-      if (level === "all" || level === kind) stops.push({ ...item, focusPath: activePath, path, rootStep, kind });
-      if (level === "network" || item.drill === false) continue;
+      stops.push({ ...item, focusPath: activePath, path, rootStep, kind, parent });
+      if (item.drill === false) continue;
       if (node?.detail && graphs[node.detail]?.sequence) {
-        add(graphs[node.detail].sequence, node.detail, [...path, node.id], rootStep, activePath, nextAncestors);
+        const owner = { rootStep, label: node.label, question: item.question };
+        add(graphs[node.detail].sequence, node.detail, [...path, node.id], owner, activePath, nextAncestors);
       }
     }
   }

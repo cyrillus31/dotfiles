@@ -76,16 +76,17 @@ test("a split map produces the same page and reflects an edited graph", async (t
   assert.notEqual(await renderGraphMap(updated), page);
 });
 
-test("the guided path keeps nested stops with their network step and respects the selected level", async () => {
+test("one walkthrough keeps every level with its owning operation", () => {
   const scenario = example.scenarios[0];
-  const kinds = (level) => Array.from(planWalkthrough(scenario, example.graphs, level), (stop) => stop.kind);
-  assert.deepEqual(kinds("all"), ["network", "network", "data", "code", "code", "data", "network"]);
-  assert.deepEqual(kinds("network"), ["network", "network", "network"]);
-  assert.deepEqual(kinds("data"), ["data", "data"]);
-  const [code] = planWalkthrough(scenario, example.graphs, "code");
+  const stops = planWalkthrough(scenario, example.graphs);
+  assert.deepEqual(Array.from(stops, (stop) => stop.kind), ["network", "network", "data", "code", "code", "data", "network"]);
+  const code = stops.find((stop) => stop.kind === "code");
+  const data = stops.find((stop) => stop.kind === "data");
   assert.equal(code.rootStep, 1);
   assert.deepEqual(Array.from(code.path), ["post-shipment", "handler"]);
-  assert.equal(planWalkthrough(example.base.scenarios[0], example.base.graphs, "code").length, 0);
+  assert.equal(code.parent.label, "create_shipment");
+  assert.equal(data.parent.question, scenario.sequence[1].question);
+  assert.ok(planWalkthrough(example.base.scenarios[0], example.base.graphs).every((stop) => stop.kind !== "code"));
 });
 
 test("the guided path visits each route into a shared detail graph", () => {
@@ -95,13 +96,13 @@ test("the guided path visits each route into a shared detail graph", () => {
   scenario.sequence.push({ ...persist, drill: false });
   graphs["create-shipment"].nodes.push({ id: "audit", paths: ["audit-job"] });
   graphs["create-shipment"].sequence.push({ node: "audit", path: "audit-job" });
-  const stops = planWalkthrough(scenario, graphs, "data");
+  const stops = planWalkthrough(scenario, graphs).filter((stop) => stop.kind === "data");
   assert.deepEqual(Array.from(stops, (stop) => [stop.rootStep, stop.node, stop.focusPath]),
     [[1, "handler", "save-job"], [1, "jobs", "save-job"], [3, "audit", "audit-job"]]);
 });
 
 test("a walkthrough comparison pairs only the same node and route", () => {
-  const plan = (snapshot) => planWalkthrough(snapshot.scenarios[0], snapshot.graphs, "all");
+  const plan = (snapshot) => planWalkthrough(snapshot.scenarios[0], snapshot.graphs);
   const method = plan(example).find((step) => step.kind === "network" && step.node === "post-shipment");
   assert.match(matchWalkthroughStop(method, plan(example.base)).answer, /waits for the carrier/);
   const code = plan(example).find((step) => step.kind === "code");

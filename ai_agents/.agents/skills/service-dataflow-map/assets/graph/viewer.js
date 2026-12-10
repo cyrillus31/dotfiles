@@ -164,10 +164,9 @@
       try {
         if (tour) {
           const { kind, path, node, rootStep } = tour.stops[tour.index];
-          const level = $("guide-level").value;
-          sessionStorage.setItem(tourStorage, JSON.stringify({ scenarioId, mode, level, kind, path, node, rootStep,
+          sessionStorage.setItem(tourStorage, JSON.stringify({ scenarioId, mode, kind, path, node, rootStep,
             previous: tour.previous, previousHistory: tour.previousHistory, responses: [...tour.responses] }));
-          fragment.set("walkthrough", level);
+          fragment.set("walkthrough", "1");
         } else sessionStorage.removeItem(tourStorage);
       } catch {}
     }
@@ -636,7 +635,7 @@
     const snapshot = mode === "before" ? map : map.base;
     const scenario = snapshot.scenarios.find((item) => item.id === scenarioId);
     if (!scenario) return undefined;
-    return matchWalkthroughStop(stop, planWalkthrough(scenario, snapshot.graphs, stop.kind));
+    return matchWalkthroughStop(stop, planWalkthrough(scenario, snapshot.graphs));
   }
 
   function addStepDetails(parent, stop) {
@@ -857,11 +856,13 @@
     const add = (label, description) => {
       if (description) terms.append(element("dt", label), element("dd", description));
     };
+    const { parent } = tour.stops[tour.index];
     const prior = tour.stops[tour.index - 1];
     const next = tour.stops[tour.index + 1];
     add("What are we trying to do?", scenario.problem ?? scenario.goal);
     add("Which example are we following?", scenario.example);
-    add("Where are we?", place + " · " + (steps[index]?.question ?? level));
+    add("Where are we?", level + " · " + place + (parent ? " · Inside " + parent.label : ""));
+    if (parent) add("Which question does this detail answer?", parent.question);
     if (prior) add("What did we just learn?", prior.answer);
     if (next) add("What comes next?", next.question);
     else if (!tour.stops[tour.index].check || tour.responses.has(checkKey(tour.stops[tour.index]))) {
@@ -955,7 +956,6 @@
     if (controls.parentElement !== home) home.append(controls);
     $("guide").hidden = mode === "diff" || !scenario?.sequence.length;
     if ($("guide").hidden) return;
-    const level = $("guide-level");
     const card = $("guide-step");
     const nav = $("guide-nav");
     const start = $("guide-start");
@@ -963,9 +963,7 @@
     nav.replaceChildren();
     $("guide-content").hidden = !tour;
     nav.hidden = !tour;
-    level.disabled = Boolean(tour);
     start.hidden = Boolean(tour);
-    start.disabled = !planWalkthrough(scenario, activeGraphs(scenario), level.value).length;
     if (!tour) return;
     const stop = tour.stops[tour.index];
     const levelName = { network: "Network", data: "Data and handlers", code: "Code" }[stop.kind];
@@ -1150,11 +1148,10 @@
     $("navigation").focus({ preventScroll: true });
     highlight($("navigation"));
   });
-  $("guide-level").addEventListener("change", () => renderTour(scenarioFor(scenarioId)));
   $("change-scope").addEventListener("change", renderChanges);
   $("guide-start").addEventListener("click", () => {
     const scenario = scenarioFor(scenarioId);
-    const stops = planWalkthrough(scenario, activeGraphs(scenario), $("guide-level").value);
+    const stops = planWalkthrough(scenario, activeGraphs(scenario));
     if (!stops.length) return;
     tour = { stops, index: 0, previous: viewState(), previousHistory: [...drillHistory], responses: new Map() };
     moveTour(0);
@@ -1169,11 +1166,10 @@
     if (!saved || saved.scenarioId !== scenarioId || saved.mode !== mode || mode === "diff") return false;
     const scenario = scenarioFor(scenarioId);
     if (!scenario) return false;
-    const stops = planWalkthrough(scenario, activeGraphs(scenario), saved.level);
+    const stops = planWalkthrough(scenario, activeGraphs(scenario));
     const index = stops.findIndex((stop) => stop.kind === saved.kind && stop.node === saved.node
       && stop.rootStep === saved.rootStep && stop.path.join("/") === saved.path.join("/"));
     if (index < 0) return false;
-    $("guide-level").value = saved.level;
     tour = { stops, index, previous: saved.previous, previousHistory: saved.previousHistory,
       responses: new Map(saved.responses ?? []) };
     moveTour(index);

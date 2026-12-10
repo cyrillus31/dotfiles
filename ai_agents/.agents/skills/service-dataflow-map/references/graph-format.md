@@ -26,7 +26,7 @@ In this example, set `scenarios` to `["after/cases/ship-order.json"]` and `graph
 | Node evidence | Optional `description`, `evidence` entries with `label` and optional HTTP(S) `url`, `schema` with `format` and `text`, and `code` with `language`, `source`, and `why`. |
 | Edge | `id`, `from`, `to`, and `label`. Optional `problem` asks what the call does. Optional `step` gives the number of its question in the use-case sequence. Optional `request` and `response` each have `format` and `text`. Use the same fields for async messages and database transfers. |
 
-The walkthrough starts with the use case's `sequence`. All levels follows each root question and its selected detail path before continuing. A single-level walkthrough shows only questions at that depth. Use a stable path ID such as `save-shipment` on the endpoint, its handler, the write operation, and the result on that path. In a shared detail graph, tag the nodes on each path. This limits the walkthrough to that path and dims unrelated nodes. Use `drill: false` on a step that introduces work explained in detail at a later step.
+The walkthrough starts with the use case's `sequence`. It follows each root question through its selected detail path before continuing. At each detail step, the recap names the owning node and the question that led to it. Use a stable path ID such as `save-shipment` on the endpoint, its handler, the write operation, and the result on that path. In a shared detail graph, tag the nodes on each path. This limits the walkthrough to that path and dims unrelated nodes. Use `drill: false` on a step that introduces work explained in detail at a later step.
 
 ## What can a reader inspect at one walkthrough step?
 
