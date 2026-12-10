@@ -12,6 +12,9 @@
   };
   const scenarioList = [...map.scenarios, ...(map.base?.scenarios ?? [])
     .filter((item) => !map.scenarios.some((current) => current.id === item.id))];
+  const lesson = URL.canParse(initial.get("lesson") ?? "") ? new URL(initial.get("lesson")) : null;
+  const localLesson = lesson?.protocol === "http:" && lesson.hostname === "127.0.0.1"
+    && !lesson.username && !lesson.password ? lesson : null;
   let mode = modes.includes(initial.get("view")) ? initial.get("view") : "after";
   let scenarioId = scenarioList.some((item) => item.id === initial.get("case"))
     ? initial.get("case") : (map.scenarios[0] ?? scenarioList[0])?.id;
@@ -156,6 +159,9 @@
 
   function saveLocation() {
     const fragment = new URLSearchParams({ case: scenarioId ?? "", view: mode });
+    if (localLesson) {
+      for (const key of ["lesson", "lessonCase", "lessonView"]) fragment.set(key, initial.get(key));
+    }
     if (trail.length) fragment.set("path", trail.join("/"));
     if (mode === "diff" && detailTargets.some(Boolean)) fragment.set("details", detailTargets.join("/"));
     if (selection) fragment.set("select", selection);
@@ -982,6 +988,10 @@
     $("guide-content").hidden = !tour;
     nav.hidden = !tour;
     start.hidden = Boolean(tour);
+    const adaptive = $("guide-adaptive");
+    adaptive.hidden = !localLesson || Boolean(tour) || scenario.id !== initial.get("lessonCase")
+      || mode !== initial.get("lessonView");
+    if (!adaptive.hidden) adaptive.href = localLesson.href;
     $("guide-full").hidden = Boolean(tour) || !scenario.sequence.some(step => activeGraphs(scenario)[scenario.graph].nodes.find(node => node.id === step.node)?.detail);
     if (!tour) return;
     const stop = tour.stops[tour.index];

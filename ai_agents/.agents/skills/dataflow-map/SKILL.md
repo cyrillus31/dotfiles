@@ -27,3 +27,7 @@ MAP_DIR=/absolute/path/to/map-folder docker compose -f <skill>/docker-compose.ya
 Open `http://127.0.0.1:8767/`. Set `MAP_PORT` and pass a different Compose project name with `-p` to run a second map. Both the skill and the map files mount read-only. When the UI shows **Map source changed**, select **Apply map update** to load the edits. For a direct local run, use `node <skill>/scripts/serve.mjs ./map-folder`. For an offline copy, use `node <skill>/scripts/render.mjs ./map-folder index.html`.
 
 Use one JSON file per case and graph in new maps. The offline renderer also accepts [legacy version 1 maps](references/map-format.md). The HTML, theme, graph controls, and walkthrough are shared renderer assets. Check the use-case start, an arrow's request and response, a nested graph, and a complete walkthrough. For reviews, check Before and After walkthroughs, then check Diff for added or removed calls, HTTP method changes, and verified data fields, tables, and columns. Give matching operations stable IDs. Keep private diagrams local unless the user authorizes a specific publication destination.
+
+## Optional adaptive lesson
+
+Use the installed walkthrough skill's browser mode when the harness supplies a trusted, read-only model command. The map's existing walkthroughs also work with no model command. See [adaptive lessons](references/adaptive-lesson.md) for the launcher and command format.
