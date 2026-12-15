@@ -1,0 +1,102 @@
+CREATE TABLE IF NOT EXISTS runs (
+  run_id TEXT PRIMARY KEY, schema TEXT DEFAULT 'mr_review_v1', project TEXT NOT NULL,
+  subject TEXT NOT NULL, round INTEGER NOT NULL, level TEXT NOT NULL CHECK(level IN ('low','medium','high')),
+  started_at TEXT DEFAULT CURRENT_TIMESTAMP, finished_at TEXT, focus TEXT, focus_count INTEGER,
+  scope TEXT NOT NULL, issue_key TEXT, mr_iid INTEGER, diff_version_id INTEGER, base_sha TEXT, head_sha TEXT,
+  target_sha TEXT, merged_tree TEXT, tested_sha TEXT, pipeline_id INTEGER, local_diff_hash TEXT,
+  files_changed INTEGER, additions INTEGER, deletions INTEGER, rules_revision TEXT NOT NULL,
+  prior_findings_seen INTEGER CHECK(prior_findings_seen IN (0,1)),
+  status TEXT DEFAULT 'running' CHECK(status IN ('running','complete','partial','failed')),
+  stale INTEGER CHECK(stale IN (0,1)), coverage TEXT, gaps TEXT,
+  UNIQUE(project,subject,round)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS passes (
+  run_id TEXT REFERENCES runs, pass_id TEXT, started_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  role TEXT NOT NULL CHECK(role IN ('coordinator','finder','verifier','correction')),
+  assignment TEXT NOT NULL, harness TEXT NOT NULL, harness_version TEXT, focus_applied INTEGER CHECK(focus_applied IN (0,1)),
+  requested_model TEXT, requested_effort TEXT, prior_findings_seen INTEGER CHECK(prior_findings_seen IN (0,1)),
+  PRIMARY KEY(run_id,pass_id)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS results (
+  run_id TEXT, pass_id TEXT, recorded_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  status TEXT NOT NULL CHECK(status IN ('complete','partial','failed','timeout','cancelled')),
+  worker_id TEXT, actual_model TEXT, model_version TEXT, actual_effort TEXT,
+  access TEXT CHECK(access IN ('api','subscription','other')), provider TEXT,
+  input_tokens_by_call TEXT CHECK(json_valid(input_tokens_by_call) OR input_tokens_by_call IS NULL),
+  peak_input_tokens INTEGER, total_input_tokens INTEGER, context_limit_tokens INTEGER,
+  compactions INTEGER, output_tokens INTEGER, duration_seconds REAL, cost_usd REAL, tool_calls INTEGER,
+  coverage TEXT, gaps TEXT, result TEXT,
+  PRIMARY KEY(run_id,pass_id), FOREIGN KEY(run_id,pass_id) REFERENCES passes
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS candidates (
+  run_id TEXT, candidate_id TEXT, pass_id TEXT NOT NULL, defect_id TEXT NOT NULL,
+  location TEXT NOT NULL, claim TEXT NOT NULL, PRIMARY KEY(run_id,candidate_id),
+  FOREIGN KEY(run_id,pass_id) REFERENCES passes
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS checks (
+  run_id TEXT, defect_id TEXT, pass_id TEXT, method TEXT NOT NULL,
+  verdict TEXT NOT NULL CHECK(verdict IN ('confirmed','rejected','unknown')),
+  evidence TEXT NOT NULL, PRIMARY KEY(run_id,defect_id,pass_id,method),
+  FOREIGN KEY(run_id,pass_id) REFERENCES passes
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS findings (
+  run_id TEXT REFERENCES runs, defect_id TEXT, category TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('critical','major','minor','unknown')),
+  trigger TEXT NOT NULL, impact TEXT NOT NULL, evidence TEXT NOT NULL,
+  verdict TEXT NOT NULL CHECK(verdict IN ('confirmed','rejected','unknown')),
+  reported INTEGER NOT NULL CHECK(reported IN (0,1)), pre_existing INTEGER CHECK(pre_existing IN (0,1)),
+  PRIMARY KEY(run_id,defect_id)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS questions (
+  run_id TEXT REFERENCES runs, question_id TEXT, defect_id TEXT, category TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('user_input','product_decision','production_decision')),
+  question TEXT NOT NULL, reason TEXT NOT NULL, owner TEXT NOT NULL,
+  blocking INTEGER NOT NULL CHECK(blocking IN (0,1)), opened_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(run_id,question_id)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS resolutions (
+  run_id TEXT, question_id TEXT, answer TEXT NOT NULL, source TEXT NOT NULL,
+  resolved_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(run_id,question_id),
+  FOREIGN KEY(run_id,question_id) REFERENCES questions
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS feedback (
+  run_id TEXT, defect_id TEXT, decision TEXT NOT NULL CHECK(decision IN ('confirmed','rejected','unknown')),
+  source TEXT NOT NULL, recorded_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(run_id,defect_id), FOREIGN KEY(run_id,defect_id) REFERENCES findings
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS comparisons (
+  run_id TEXT REFERENCES runs, later_review_id TEXT, reviewer TEXT NOT NULL, model TEXT,
+  comparable INTEGER NOT NULL CHECK(comparable IN (0,1)), reason TEXT NOT NULL,
+  miss_count INTEGER, recorded_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  CHECK((comparable=0 AND miss_count IS NULL) OR (comparable=1 AND miss_count IS NOT NULL AND miss_count>=0)),
+  PRIMARY KEY(run_id,later_review_id)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS misses (
+  run_id TEXT, later_review_id TEXT, defect_id TEXT, category TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('critical','major','minor')),
+  stage TEXT NOT NULL CHECK(stage IN ('discovery','verification','report','unknown')),
+  evidence TEXT NOT NULL, PRIMARY KEY(run_id,later_review_id,defect_id),
+  FOREIGN KEY(run_id,later_review_id) REFERENCES comparisons
+) STRICT;
+
+CREATE VIEW IF NOT EXISTS recurring AS
+  SELECT project,category,count(DISTINCT subject) AS subjects FROM (
+    SELECT project,subject,category FROM runs JOIN findings USING(run_id)
+      LEFT JOIN feedback USING(run_id,defect_id)
+      WHERE status='complete' AND stale=0 AND pre_existing=0
+        AND coalesce(decision,verdict)='confirmed'
+    UNION
+    SELECT project,subject,category FROM runs JOIN comparisons USING(run_id)
+      JOIN misses USING(run_id,later_review_id)
+      WHERE status='complete' AND stale=0 AND comparable=1
+  ) WHERE category <> 'other' GROUP BY project,category;
