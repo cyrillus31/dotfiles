@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Dataflow map</title>
+<style>/* GRAPH_STYLES */</style>
+</head>
+<body>
+<header class="top">
+  <h1 id="title">Dataflow map</h1>
+  <h2 id="problem"></h2>
+  <p id="intro" hidden></p>
+  <p id="coverage" hidden></p>
+  <ul id="review-sources" class="revisions" hidden aria-label="Merge requests"></ul>
+  <div class="row" id="revision-tools" hidden><button id="check-revisions" type="button">Check MR revisions</button><span role="status" id="check-status"></span></div>
+  <details id="revisions" class="revisions" hidden><summary>Compared revisions</summary><ul></ul></details>
+</header>
+<div class="layout">
+  <nav class="scenarios" aria-label="Use cases"><h2>Use cases</h2><div id="scenarios"></div></nav>
+  <main class="work">
+    <h2 id="scenario-title"></h2>
+    <p id="case-problem" class="question"></p>
+    <p id="goal"></p>
+    <div class="toolbar" id="navigation" tabindex="-1">
+      <div class="row">
+        <button id="back" type="button" hidden>← Back</button>
+        <nav id="breadcrumbs" class="row breadcrumbs" aria-label="Graph depth"></nav>
+      </div>
+      <div id="modes" class="row" role="group" aria-label="Revision" hidden></div>
+      <p id="position" aria-live="polite"></p>
+      <div id="live-update" class="row" hidden><span role="status"></span><button type="button" hidden>Apply map update</button></div>
+    </div>
+    <div id="status" role="status" hidden></div>
+    <section id="changes" aria-labelledby="changes-title" hidden>
+      <div class="row change-controls">
+        <h3 id="changes-title">What changed?</h3>
+        <label for="change-scope">Show changes for</label>
+        <select id="change-scope"><option value="review">All use cases</option><option value="case">This use case</option></select>
+      </div>
+      <p id="changes-summary"></p>
+      <p id="incomplete" hidden></p>
+      <div id="change-groups"></div>
+    </section>
+    <section id="guide" aria-label="Walkthrough">
+      <div id="guide-controls-home"><div class="row guide-controls" id="guide-controls">
+        <button id="guide-start" type="button">Start walkthrough</button>
+        <button id="guide-full" type="button">Walk every step</button>
+        <a id="guide-adaptive" target="_blank" rel="noopener noreferrer" hidden>Adaptive lesson ↗</a>
+        <div class="row" id="guide-nav" hidden></div>
+      </div></div>
+      <div id="guide-content" hidden>
+        <section id="recap" aria-labelledby="recap-title">
+          <h3 id="recap-title" tabindex="-1">Picture so far</h3>
+          <div></div>
+        </section>
+        <div id="guide-step"></div>
+      </div>
+    </section>
+    <div id="board" class="board">
+      <div class="canvas-wrap">
+        <h3 id="canvas-title" tabindex="-1">Flow map</h3>
+        <div id="level-intro" hidden>
+          <p id="level-origin"></p>
+          <h4></h4><p id="level-description"></p>
+        </div>
+        <div class="canvas-foot">
+          <div id="legend" aria-label="Graph legend"></div>
+          <div class="row" role="group" aria-label="Graph view">
+            <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+            <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+            <button id="fit" type="button">Fit graph</button>
+            <button id="focus" type="button" aria-pressed="false">Focus selection</button>
+          </div>
+        </div>
+        <p id="canvas-status" role="status"></p>
+        <div id="canvas" aria-label="Interactive system graph"></div>
+      </div>
+      <div class="side">
+        <section class="sequence" id="sequence" aria-labelledby="sequence-title"><h3 id="sequence-title">What happens, in order?</h3><ol></ol></section>
+        <div id="inspector-home"><aside id="item-inspector" class="inspector" tabindex="-1" aria-label="Selection details">
+          <label id="selection-control" class="selection" for="selection"><span class="tool-label">Select a node or call</span><br><select id="selection"></select></label>
+          <div id="inspector"></div>
+        </aside></div>
+      </div>
+    </div>
+    <details id="filters"><summary>Show or hide parts</summary><div id="filter-list"></div></details>
+  </main>
+</div>
+<script id="graph-data" type="application/json"><!-- GRAPH_DATA --></script>
+<script>/* CYTOSCAPE_BUNDLE */</script>
+<script>/* TOUR_SCRIPT */</script>
+<script>/* ROUTING_SCRIPT */</script>
+<script>/* CHANGES_SCRIPT */</script>
+<script>/* LIVE_SCRIPT */</script>
+<script>/* GRAPH_SCRIPT */</script>
+</body>
+</html>
