@@ -1,0 +1,4 @@
+interface:
+  display_name: "Multi-Agent Review"
+  short_description: "Review changes with independent checks at three budgets"
+  default_prompt: "Use $multi-agent-review medium to review the current change before peer review."

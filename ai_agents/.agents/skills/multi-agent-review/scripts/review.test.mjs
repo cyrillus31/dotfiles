@@ -1,0 +1,276 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+
+function fixture(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'review-log-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  function call(command, id, payload) {
+    const script = fileURLToPath(new URL('review.mjs', import.meta.url))
+    const result = spawnSync(process.execPath, [script, command, ...(id ? [id] : [])], {
+      env: { ...process.env, XDG_DATA_HOME: directory },
+      encoding: 'utf8',
+      input: JSON.stringify(payload),
+    })
+    if (result.status !== 0) throw Error(result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  const start = (subject, opts = {}) =>
+    call('start', null, {
+      project: 'checkout',
+      scope: 'cart',
+      subject,
+      head_sha: 'abcdef',
+      level: 'low',
+      ...opts,
+    })
+  const record = (id, ...rows) => call('record', id, rows)
+  const finish = (id, opts = {}) =>
+    call('finish', id, { status: 'complete', stale: false, coverage: 'cart', ...opts })
+  const stats = (project = 'checkout') => call('stats', project)
+  return { start, record, finish, stats, dump: (id) => call('export', id), directory }
+}
+
+const pass = (pass_id, role) => ({
+  table: 'passes',
+  pass_id,
+  role,
+  harness: 'test',
+  assignment: 'cart',
+  requested_model: 'example',
+})
+const result = (pass_id, worker_id) => ({ table: 'results', pass_id, worker_id, status: 'complete' })
+const turns = [pass('f', 'finder'), result('f', 'reader'), pass('v', 'verifier'), result('v', 'skeptic')]
+const candidate = {
+  table: 'candidates',
+  candidate_id: 'c1',
+  pass_id: 'f',
+  defect_id: 'd1',
+  location: 'cart.js:3',
+  claim: 'zero ignored',
+}
+const check = {
+  table: 'checks',
+  pass_id: 'v',
+  defect_id: 'd1',
+  method: 'test',
+  verdict: 'confirmed',
+  evidence: 'paid 750',
+}
+const finding = {
+  table: 'findings',
+  defect_id: 'd1',
+  category: 'validation',
+  severity: 'major',
+  trigger: 'zero cap',
+  impact: 'undercharge',
+  evidence: 'expected 1000, got 750',
+  verdict: 'confirmed',
+  reported: true,
+  pre_existing: false,
+}
+
+test('distinct changes drive focus, duplicate claims and repeat rounds do not', (t) => {
+  const { start, record, finish, stats, dump, directory } = fixture(t)
+  for (const [subject, round] of [
+    ['mr:1', 1],
+    ['mr:1', 2],
+    ['mr:2', 1],
+  ]) {
+    const r = start(subject)
+    assert.equal(r.round, round)
+    assert.equal(r.focus, null)
+    record(r.run_id, ...turns, candidate, { ...candidate, candidate_id: 'c2' }, check, finding)
+    finish(r.run_id)
+    assert.equal(dump(r.run_id).candidates.length, 2)
+    assert.throws(() => record(r.run_id, check), /frozen/)
+  }
+  assert.deepEqual(stats().recurring, [{ category: 'validation', subjects: 2 }])
+  const next = start('mr:3')
+  assert.equal(next.focus, 'validation')
+  assert.equal(start('mr:4', { project: 'other' }).focus, null)
+  assert.equal(statSync(join(directory, 'multi-agent-review', 'reviews.sqlite3')).mode & 0o777, 0o600)
+})
+
+test('missing telemetry stays null, per-call usage sums, aborted passes cannot pass', (t) => {
+  const { start, record, finish, dump } = fixture(t)
+  const { run_id: id } = start('mr:5')
+  record(id, turns[0], { ...turns[1], input_tokens_by_call: [4000, 9000, 6000] }, turns[2])
+  assert.throws(() => finish(id), /Incomplete/)
+  const [r] = dump(id).results
+  assert.equal(r.total_input_tokens, 19000)
+  assert.equal(r.peak_input_tokens, 9000)
+  assert.equal(r.output_tokens, null)
+  assert.equal(r.actual_model, null)
+  assert.equal(dump(id).status, 'running')
+  finish(id, { status: 'partial', gaps: 'verifier timed out' })
+  assert.equal(dump(id).status, 'partial')
+})
+
+test('a self-check cannot confirm a finding and an invalid batch rolls back', (t) => {
+  const { start, record, dump } = fixture(t)
+  const { run_id: id } = start('mr:6')
+  record(id, ...turns, candidate)
+  assert.throws(() => record(id, { ...check, pass_id: 'f' }, finding), /separate/)
+  assert.equal(dump(id).checks.length, 0)
+  assert.throws(() => record(id, { ...finding, category: 'unclassified' }), /category/)
+})
+
+test('open decisions block completion, later answers preserve the original status', (t) => {
+  const { start, record, finish, stats, dump } = fixture(t)
+  const { run_id: id } = start('mr:7')
+  const q = {
+    table: 'questions',
+    category: 'retry',
+    question: 'Which cutoff?',
+    reason: 'no rule',
+    owner: 'release manager',
+    blocking: true,
+  }
+  record(
+    id,
+    ...turns,
+    ...['user_input', 'product_decision', 'production_decision'].map((kind) => ({
+      ...q,
+      kind,
+      question_id: kind,
+    })),
+  )
+  assert.throws(() => finish(id), /Incomplete/)
+  finish(id, { status: 'partial', gaps: 'pending decisions' })
+  record(id, {
+    table: 'resolutions',
+    question_id: 'production_decision',
+    answer: 'one hour',
+    source: 'release manager',
+  })
+  assert.equal(
+    stats().questions.reduce((a, b) => a + b.open, 0),
+    2,
+  )
+  assert.equal(dump(id).status, 'partial')
+  assert.deepEqual(stats().recurring, [])
+})
+
+test('only comparable reviews enter the miss rate, human feedback can invalidate a signal', (t) => {
+  const { start, record, finish, stats } = fixture(t)
+  const comparison = {
+    table: 'comparisons',
+    later_review_id: 'review',
+    reviewer: 'peer',
+    model: 'external',
+    comparable: 1,
+    reason: 'same revision',
+  }
+  const miss = {
+    table: 'misses',
+    later_review_id: 'review',
+    defect_id: 'd2',
+    category: 'state',
+    severity: 'major',
+    stage: 'verification',
+    evidence: 'lost result',
+  }
+  for (const i of [0, 1, 2]) {
+    const { run_id: id } = start('mr:' + i)
+    record(id, ...turns, candidate, check, finding)
+    finish(id)
+    record(id, { table: 'feedback', defect_id: 'd1', decision: 'rejected', source: 'owner' })
+    if (i === 0) record(id, { ...comparison, miss_count: 0 })
+    if (i === 1) {
+      assert.throws(() => record(id, { ...comparison, miss_count: 1 }), /together/)
+      record(id, { ...comparison, miss_count: 1 }, miss)
+    }
+    if (i === 2) record(id, { ...comparison, comparable: 0, reason: 'head changed' })
+  }
+  assert.equal(stats().comparisons[0].fraction_with_misses, 0.5)
+  assert.deepEqual(stats().recurring, [{ category: 'state', subjects: 1 }])
+  assert.equal(stats().misses[0].stage, 'verification')
+})
+
+test('medium and high require all roles and accept bounded corrections', (t) => {
+  const { start, record, finish } = fixture(t)
+  for (const [level, n, v, extra] of [
+    ['medium', 2, 1, 1],
+    ['high', 4, 2, 2],
+  ]) {
+    const { run_id: id } = start('mr:8', { level })
+    const roles = [
+      ...Array(n).fill('finder'),
+      ...Array(v).fill('verifier'),
+      ...Array(extra).fill('correction'),
+    ]
+    record(id, ...roles.flatMap((role, i) => [pass(String(i), role), result(String(i), 'worker' + i)]))
+    assert.throws(() => finish(id, { stale: 1 }), /freshness/)
+    assert.equal(finish(id).turns, n + v + extra)
+  }
+})
+
+test('a recurring category affects one finder only, never the verifier', (t) => {
+  const { start, record, finish, stats } = fixture(t)
+  for (const subject of ['mr:a', 'mr:b']) {
+    const { run_id: id } = start(subject)
+    record(id, ...turns, candidate, { ...candidate, candidate_id: 'duplicate' }, check, finding)
+    finish(id)
+  }
+  const { run_id: id, focus } = start('mr:c')
+  assert.equal(focus, 'validation')
+  record(id, { ...turns[0], focus_applied: true }, turns[1])
+  assert.throws(() => record(id, { ...turns[2], focus_applied: true }), /one finder/)
+  record(id, turns[2], turns[3])
+  finish(id)
+  const rounds = stats().rounds
+  assert.equal(rounds.find((r) => r.run_id === id).focus_used, 1)
+  const first = rounds.find((r) => r.subject === 'mr:a')
+  assert.deepEqual([first.candidates, first.unique_claims, first.confirmed, first.reported], [2, 1, 1, 1])
+})
+
+test('failed setup and stale findings do not select a focus', (t) => {
+  const { start, record, finish, stats } = fixture(t)
+  const failed = start('mr:failed', { head_sha: null })
+  finish(failed.run_id, { status: 'failed', stale: null, gaps: 'access denied' })
+  const stale = start('mr:stale')
+  record(stale.run_id, ...turns, candidate, check, finding)
+  finish(stale.run_id, { status: 'partial', stale: true, gaps: 'head changed' })
+  assert.deepEqual(stats().recurring, [])
+})
+
+test('only an exact repository match returns private links, outside the run record', (t) => {
+  const { directory, start, dump, stats } = fixture(t)
+  const project = 'shop/checkout'
+  const notes = { checklist: '/private/notes/Cart review.md' }
+  assert.equal(start('mr:1', { project }).notes, undefined)
+  const folder = join(directory, 'multi-agent-review', 'var')
+  mkdirSync(folder)
+  writeFileSync(join(folder, 'projects.json'), JSON.stringify([{ projects: [project], notes }]))
+  const linked = start('mr:2', { project })
+  assert.deepEqual(linked.notes, notes)
+  assert.equal(start('mr:3', { project: 'shop/checkout-copy' }).notes, undefined)
+  assert.equal(start('mr:4', { project: 'other/checkout' }).notes, undefined)
+  const generic = start('mr:5')
+  assert.equal(generic.notes, undefined)
+  assert.ok(!JSON.stringify(dump(linked.run_id)).includes(notes.checklist))
+  assert.ok(!JSON.stringify(stats(project)).includes(notes.checklist))
+})
+
+test('invalid and ambiguous note mappings leave recording available', (t) => {
+  const { directory, start, dump } = fixture(t)
+  const folder = join(directory, 'multi-agent-review', 'var')
+  mkdirSync(folder, { recursive: true })
+  const group = { projects: ['checkout'], notes: { design: '/private/plan.md' } }
+  for (const data of [
+    'broken',
+    JSON.stringify([group, group]),
+    JSON.stringify([{ ...group, notes: { design: 'relative' } }]),
+  ]) {
+    writeFileSync(join(folder, 'projects.json'), data)
+    const review = start('mr:1')
+    assert.ok(review.notes_warning)
+    assert.equal(review.notes, undefined)
+    assert.equal(dump(review.run_id).status, 'running')
+  }
+})
