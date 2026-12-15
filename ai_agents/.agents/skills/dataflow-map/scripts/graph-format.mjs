@@ -116,6 +116,7 @@ function validateGraph(graph, path, graphIds) {
     reference(edge.from, nodeIds, `${where}.from`);
     reference(edge.to, nodeIds, `${where}.to`);
     if (edge.step !== undefined) check(Number.isSafeInteger(edge.step) && edge.step > 0, `${where}.step`, "expected a positive sequence number");
+    evidence(edge.evidence, `${where}.evidence`);
     payload(edge.request, `${where}.request`);
     payload(edge.response, `${where}.response`);
   }
@@ -163,6 +164,13 @@ function validateSnapshot(snapshot, root) {
       record(table, path);
       validateFields(table.columns, `${path}.columns`);
       evidence(table.evidence, `${path}.evidence`);
+      if (table.columnEvidence !== undefined) {
+        record(table.columnEvidence, path + ".columnEvidence");
+        for (const [column, sources] of Object.entries(table.columnEvidence)) {
+          check(Object.hasOwn(table.columns, column), path, "unknown column " + column);
+          evidence(sources, path + ".columnEvidence." + column);
+        }
+      }
     }
   }
   record(snapshot.graphs, `${root}.graphs`);
@@ -194,13 +202,29 @@ export function validateGraphMap(map) {
   check(map.version === 2, "map.version", "expected version 2");
   optionalText(map.description, "map.description");
   optionalText(map.problem, "map.problem");
+  optionalText(map.coverage, "map.coverage");
   if (map.revisions !== undefined) {
     list(map.revisions, "map.revisions");
-    for (const [i, revision] of map.revisions.entries()) named(revision, `map.revisions[${i}]`, ["label", "base", "head"]);
+    for (const [i, revision] of map.revisions.entries()) {
+      const path = `map.revisions[${i}]`;
+      named(revision, path, ["label", "base", "head"]);
+      optionalText(revision.author, path + ".author");
+      evidence([{ label: revision.label, url: revision.url }], path + ".source");
+    }
   }
   validateSnapshot(map, "map");
   if (map.base !== undefined) {
     validateSnapshot(map.base, "map.base");
+    for (const [snapshot, other] of [[map, map.base], [map.base, map]]) {
+      if (snapshot.absentScenarios === undefined) continue;
+      record(snapshot.absentScenarios, "absentScenarios");
+      for (const [id, sources] of Object.entries(snapshot.absentScenarios)) {
+        check(!snapshot.scenarios.some(item => item.id === id) && other.scenarios.some(item => item.id === id),
+          "absentScenarios", "expected a use case mapped only in the other revision");
+        evidence(sources, "absentScenarios." + id);
+        check(sources?.length, "absentScenarios." + id, "provide evidence of absence");
+      }
+    }
     const oldScenarios = new Map(map.base.scenarios.map((scenario) => [scenario.id, scenario.graph]));
     for (const scenario of map.scenarios) {
       check(!oldScenarios.has(scenario.id) || oldScenarios.get(scenario.id) === scenario.graph,
@@ -238,7 +262,15 @@ export async function renderGraphMap(map, { liveVersion } = {}) {
     "graph/tour.js", "graph/routing.js", "interface/live.js", "graph/changes.js",
   ].map((name) => readFile(new URL(`../assets/${name}`, import.meta.url), "utf8")));
   const data = JSON.stringify(map).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e").replaceAll("&", "\\u0026");
-  return template.replace(/<!-- GRAPH_DATA -->|\/\* (?:CYTOSCAPE_BUNDLE|GRAPH_SCRIPT|GRAPH_STYLES|TOUR_SCRIPT|ROUTING_SCRIPT|LIVE_SCRIPT|CHANGES_SCRIPT) \*\//g, (marker) => ({
+  let page = template;
+  if (liveVersion && map.revisions?.some(revision => revision.url)) {
+    const port = Number(process.env.MAP_CHECK_PORT ?? 8768);
+    check(Number.isInteger(port) && port > 0 && port <= 65535, "MAP_CHECK_PORT", "invalid port");
+    const origin = "http://127.0.0.1:" + port;
+    page = page.replace("connect-src 'self'", "connect-src 'self' " + origin)
+      .replace('id="check-revisions"', 'id="check-revisions" data-origin="' + origin + '"');
+  }
+  return page.replace(/<!-- GRAPH_DATA -->|\/\* (?:CYTOSCAPE_BUNDLE|GRAPH_SCRIPT|GRAPH_STYLES|TOUR_SCRIPT|ROUTING_SCRIPT|LIVE_SCRIPT|CHANGES_SCRIPT) \*\//g, (marker) => ({
     "<!-- GRAPH_DATA -->": data,
     "/* CYTOSCAPE_BUNDLE */": library,
     "/* GRAPH_SCRIPT */": script,

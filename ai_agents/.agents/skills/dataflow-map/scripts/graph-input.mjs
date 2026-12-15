@@ -1,5 +1,10 @@
+import { createHash } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
+
+export function mapVersion(map) {
+  return createHash("sha256").update(JSON.stringify(map)).digest("hex");
+}
 
 export async function readMapInput(input) {
   const manifest = (await stat(input)).isDirectory() ? join(input, "map.json") : input;

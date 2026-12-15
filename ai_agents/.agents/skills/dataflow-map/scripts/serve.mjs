@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { parseArgs } from "node:util";
-import { readMapInput } from "./graph-input.mjs";
+import { mapVersion, readMapInput } from "./graph-input.mjs";
 import { renderGraphMap, validateGraphMap } from "./graph-format.mjs";
 
 const { positionals, values } = parseArgs({
@@ -18,8 +17,7 @@ if (positionals.length !== 1 || !Number.isInteger(port) || port < 1 || port > 65
 async function load() {
   const map = await readMapInput(input);
   validateGraphMap(map);
-  const version = createHash("sha256").update(JSON.stringify(map)).digest("hex");
-  return { map, version };
+  return { map, version: mapVersion(map) };
 }
 
 function send(response, status, type, body) {

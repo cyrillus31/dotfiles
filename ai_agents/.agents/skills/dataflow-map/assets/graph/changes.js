@@ -4,11 +4,11 @@ function compareGraphChangeRows(beforeGraphs, afterGraphs, root, initialPath = [
   const rows = [];
   const visited = new Set();
   const emitted = new Set();
-  function record(group, state, label, before, after, path, selection) {
-    const key = JSON.stringify([group, state, label, before, after]);
+  function record(group, state, label, before, after, path, selection, sources) {
+    const key = JSON.stringify([group, state, label, before, after, sources]);
     if (emitted.has(key)) return;
     emitted.add(key);
-    rows.push({ group, state, label, before, after, path, selection });
+    rows.push({ group, state, label, before, after, path, selection, sources });
   }
   function fields(before, after, context, action) {
     for (const name of new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])) {
@@ -38,7 +38,9 @@ function compareGraphChangeRows(beforeGraphs, afterGraphs, root, initialPath = [
           : item.label;
         const group = type === "edges" ? "Calls and transfers" : item.kind === "endpoint" ? "Endpoints"
           : item.kind === "database" || item.kind === "queue" || item.kind === "topic" ? "Storage in this flow" : "Other nodes and code";
-        const add = (category, state, title, previous, next) => record(category, state, title, previous, next, path, selection);
+        const sources = { before: old?.evidence, after: current?.evidence };
+        const add = (category, state, title, previous, next) =>
+          record(category, state, title, previous, next, path, selection, sources);
         if (!old || !current) {
           add(group, old ? "removed" : "added", callLabel, old?.label, current?.label);
         } else {
@@ -85,10 +87,10 @@ function compareDatabaseRows(before, after) {
   for (const name of new Set([...Object.keys(before), ...Object.keys(after)])) {
     const old = Object.hasOwn(before, name) ? before[name] : undefined;
     const current = Object.hasOwn(after, name) ? after[name] : undefined;
-    const evidence = (current ?? old).evidence;
+    const sources = { before: old?.evidence, after: current?.evidence };
     if (!old || !current) {
       const columns = (table) => table && Object.entries(table.columns).map(([column, type]) => column + " · " + type).join("\n");
-      rows.push({ group, state: old ? "removed" : "added", label: name, before: columns(old), after: columns(current), evidence });
+      rows.push({ group, state: old ? "removed" : "added", label: name, before: columns(old), after: columns(current), sources });
       continue;
     }
     for (const field of new Set([...Object.keys(old.columns), ...Object.keys(current.columns)])) {
@@ -96,7 +98,11 @@ function compareDatabaseRows(before, after) {
       const right = Object.hasOwn(current.columns, field) ? current.columns[field] : undefined;
       if (left === right) continue;
       columnsChanged.push({ group, state: left === undefined ? "added" : right === undefined ? "removed" : "changed",
-        label: name + "." + field, before: left, after: right, evidence });
+        label: name + "." + field, before: left, after: right,
+        sources: {
+          before: left === undefined ? undefined : old.columnEvidence?.[field] ?? old.evidence,
+          after: right === undefined ? undefined : current.columnEvidence?.[field] ?? current.evidence,
+        } });
     }
   }
   return rows.concat(columnsChanged);

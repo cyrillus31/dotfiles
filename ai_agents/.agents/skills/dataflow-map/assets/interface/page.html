@@ -13,6 +13,9 @@
   <h1 id="title">Dataflow map</h1>
   <h2 id="problem"></h2>
   <p id="intro" hidden></p>
+  <p id="coverage" hidden></p>
+  <ul id="review-sources" class="revisions" hidden aria-label="Merge requests"></ul>
+  <div class="row" id="revision-tools" hidden><button id="check-revisions" type="button">Check MR revisions</button><span role="status" id="check-status"></span></div>
   <details id="revisions" class="revisions" hidden><summary>Compared revisions</summary><ul></ul></details>
 </header>
 <div class="layout">
@@ -30,7 +33,7 @@
       <p id="position" aria-live="polite"></p>
       <div id="live-update" class="row" hidden><span role="status"></span><button type="button" hidden>Apply map update</button></div>
     </div>
-    <p id="status" role="status" hidden></p>
+    <div id="status" role="status" hidden></div>
     <section id="changes" aria-labelledby="changes-title" hidden>
       <div class="row change-controls">
         <h3 id="changes-title">What changed?</h3>
@@ -38,6 +41,7 @@
         <select id="change-scope"><option value="review">All use cases</option><option value="case">This use case</option></select>
       </div>
       <p id="changes-summary"></p>
+      <p id="incomplete" hidden></p>
       <div id="change-groups"></div>
     </section>
     <section id="guide" aria-label="Walkthrough">

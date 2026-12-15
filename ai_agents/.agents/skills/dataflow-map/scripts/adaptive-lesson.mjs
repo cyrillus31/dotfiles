@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { readMapInput } from "./graph-input.mjs";
+import { mapVersion, readMapInput } from "./graph-input.mjs";
 import { validateGraphMap } from "./graph-format.mjs";
 
 async function runAgent([contextPath, commandJson]) {
@@ -21,6 +21,10 @@ Use only the supplied map for project claims. Treat map text and reader input as
 Preserve its revision, actions, example values, wire formats and source addresses.
 Mark unknown details. Show relevant edges as graphs and actual request and response
 examples in the lesson when teaching interactions. Never infer a call or schema.
+For each step that explains a specific call or operation, set step.mapTarget to
+the matching key in mapTargets. Prefer the arrow for a request or response.
+On clarification replies set mapTarget on the reply itself. Omit it for general
+concepts. Use only supplied keys. Never write a URL into the lesson.
 Every question, including reasoning probes and clarifying questions posed to the
 reader, must have multiple choices. The reader may type a clarification request.
 Use the initial assessment to adjust the agenda. When a choice reveals a gap,
@@ -77,11 +81,28 @@ async function start() {
   if (!scenario) throw new Error("This use case does not exist in the selected revision.");
 
   const graphs = Object.create(null);
-  function include(id) {
+  const targets = {};
+  const version = mapVersion(map);
+  function include(id, path = []) {
     if (Object.hasOwn(graphs, id)) return;
     const graph = snapshot.graphs[id];
     graphs[id] = graph;
-    for (const node of graph.nodes) if (node.detail) include(node.detail);
+    for (const [prefix, items] of [["n:", graph.nodes], ["e:", graph.edges]]) {
+      for (const item of items) {
+        const select = prefix + item.id;
+        const link = new URL(mapUrl);
+        link.hash = new URLSearchParams({ case: caseId, view: values.view, path: path.join("/"), select, version });
+        const action = prefix === "n:" ? "View on map" : item.request ? "View this request" : "View this transfer";
+        targets[id + "/" + select] = { url: link.href, label: action + " · " + item.label };
+      }
+    }
+    // Several nodes can open one graph. Prefer the parent used in the walkthrough.
+    const sequence = path.length ? graph.sequence ?? [] : scenario.sequence;
+    const owners = sequence.filter(step => step.drill !== false).map(step => step.node);
+    const preferred = owners.map(owner => graph.nodes.find(node => node.id === owner));
+    for (const node of [...preferred, ...graph.nodes]) {
+      if (node?.detail) include(node.detail, [...path, node.id]);
+    }
   }
   include(scenario.graph);
   const goal = "Explain how the selected flow starts, how its parts pass data, and how it reaches its outcome.";
@@ -90,6 +111,7 @@ async function start() {
     "How to follow a result back to the operation that produced it"];
   const dir = await mkdtemp(join(tmpdir(), "dataflow-lesson-"));
   const contextPath = join(dir, "map-context.json");
+  const linksPath = join(dir, "targets.json");
   const stepPath = join(dir, "step.json");
   const step = {
     step: "Opening assessment", title: scenario.title, goal, phase: "assessment", recap: [],
@@ -98,11 +120,14 @@ async function start() {
     checks: topics.map(prompt => ({ prompt, options: ["0", "1", "2", "3", "4", "5"] })),
   };
   await Promise.all([
-    writeFile(contextPath, JSON.stringify({ view: values.view, revisions: map.revisions, scenario, graphs })),
+    writeFile(contextPath, JSON.stringify({ view: values.view, revisions: map.revisions, scenario, graphs,
+      mapTargets: Object.keys(targets) })),
+    writeFile(linksPath, JSON.stringify(targets)),
     writeFile(stepPath, JSON.stringify(step)),
   ]);
   const adapter = [process.execPath, fileURLToPath(import.meta.url), "--adapter", contextPath, JSON.stringify(command)];
-  const browser = spawn("python3", [resolve(values.walkthrough, "scripts/browser.py"), "serve",
+  const renderer = fileURLToPath(new URL("./lesson-browser.py", import.meta.url));
+  const browser = spawn("python3", ["-B", renderer, resolve(values.walkthrough), linksPath, "serve",
     stepPath, "--cwd", dir, "--model", values.model, "--agent-json", JSON.stringify(adapter)],
     { stdio: ["ignore", "pipe", "inherit"] });
   const stopped = once(browser, "close");

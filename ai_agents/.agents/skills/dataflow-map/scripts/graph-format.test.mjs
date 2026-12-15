@@ -157,3 +157,52 @@ test("the diff reports method, call, contract field, table and column changes", 
     ["added", "checkout.jobs"], ["removed", "checkout.shipments.retired"], ["added", "checkout.shipments.state"],
   ]);
 });
+
+test("Diff keeps the source on each side of an operation and uses column-specific migrations", async () => {
+  const source = await readFile(new URL("../assets/graph/changes.js", import.meta.url), "utf8");
+  const { compareGraphChangeRows, compareDatabaseRows } = runInNewContext(source + "\n({compareGraphChangeRows, compareDatabaseRows})");
+  const map = structuredClone(example);
+  const before = [{ label: "checkout/routes.go:42", url: "https://example.org/old/routes.go#L42" }];
+  const after = [{ label: "checkout/routes.go:51", url: "https://example.org/new/routes.go#L51" }];
+  const first = map.base.graphs.shipment.edges[0];
+  const second = map.graphs.shipment.edges.find(edge => edge.id === first.id);
+  first.evidence = before;
+  second.evidence = after;
+  first.request.fields = { order_id: "integer" };
+  second.request.fields = { order_id: "string" };
+  const rows = compareGraphChangeRows(map.base.graphs, map.graphs, "shipment");
+  const field = rows.find(row => row.label.endsWith("Request · order_id"));
+  assert.equal(field.sources.before, before);
+  assert.equal(field.sources.after, after);
+
+  const migration = [{ label: "checkout/004_state.sql:1" }];
+  const [column] = compareDatabaseRows(
+    { jobs: { columns: {}, evidence: before } },
+    { jobs: { columns: { state: "text" }, evidence: after, columnEvidence: { state: migration } } },
+  );
+  assert.equal(column.sources.before, undefined);
+  assert.equal(column.sources.after, migration);
+  second.evidence = [{ label: "unsafe URL", url: "javascript:alert(1)" }];
+  assert.throws(() => validateGraphMap(map), /edges.*evidence.*url/);
+});
+
+test("a missing use case needs evidence before it can be marked absent", () => {
+  const map = structuredClone(example);
+  const { id } = map.scenarios[0];
+  map.base.absentScenarios = { [id]: [] };
+  assert.throws(() => validateGraphMap(map), /mapped only in the other revision/);
+  map.base.scenarios = [];
+  assert.throws(() => validateGraphMap(map), /provide evidence of absence/);
+  map.base.absentScenarios[id] = [{ label: "checkout/routes.go:42" }];
+  assert.doesNotThrow(() => validateGraphMap(map));
+});
+
+test("only live MR pages connect to the loopback revision checker", async () => {
+  const map = structuredClone(example);
+  map.revisions = [{ label: "checkout!1", base: "1234567", head: "7654321", author: "Reviewer",
+    url: "https://example.org/team/checkout/-/merge_requests/1" }];
+  assert.doesNotMatch(await renderGraphMap(map), /data-origin=/);
+  assert.match(await renderGraphMap(map, { liveVersion: "sample" }), /data-origin="http:\/\/127\.0\.0\.1:\d+"/);
+  map.revisions[0].url = "javascript:alert(1)";
+  assert.throws(() => validateGraphMap(map), /revisions.*url/);
+});

@@ -21,6 +21,12 @@
   let trail = (initial.get("path") ?? "").split("/").filter(Boolean);
   let detailTargets = (initial.get("details") ?? "").split("/");
   let selection = initial.get("select") || null;
+  const lessonVersion = initial.get("version");
+  const outdatedLesson = lessonVersion && (typeof liveVersion === "undefined" || liveVersion !== lessonVersion);
+  if (outdatedLesson) {
+    selection = null;
+    trail = [];
+  }
   let sequenceIndex = initial.has("step") ? Number(initial.get("step")) : null;
   let inlineIndex = null;
   let focus = false;
@@ -115,17 +121,28 @@
     });
   }
 
+  function missingSnapshot(id) {
+    if (!map.base) return;
+    if (!map.scenarios.some(item => item.id === id)) return map;
+    if (!map.base.scenarios.some(item => item.id === id)) return map.base;
+  }
+
+  function incompleteCase(id) {
+    const missing = missingSnapshot(id);
+    return missing && !Object.hasOwn(missing.absentScenarios ?? {}, id);
+  }
+
   function graphFor(id) {
     const before = map.base?.graphs[id];
     const after = map.graphs[id];
-    if (mode === "diff") {
+    if (mode === "diff" && !incompleteCase(scenarioId)) {
       if (!before && !after) return null;
       return {
         nodes: compareItems(before?.nodes ?? [], after?.nodes ?? []),
         edges: compareItems(before?.edges ?? [], after?.edges ?? []),
       };
     }
-    const graph = mode === "before" ? before : after;
+    const graph = mode === "before" || (mode === "diff" && missingSnapshot(scenarioId) === map) ? before : after;
     return graph && {
       nodes: graph.nodes.map((item) => ({ item })),
       edges: graph.edges.map((item) => ({ item })),
@@ -159,6 +176,9 @@
 
   function saveLocation() {
     const fragment = new URLSearchParams({ case: scenarioId ?? "", view: mode });
+    if (lessonVersion && !outdatedLesson && selection === initial.get("select") && scenarioId === initial.get("case") && mode === initial.get("view")) {
+      fragment.set("version", lessonVersion);
+    }
     if (localLesson) {
       for (const key of ["lesson", "lessonCase", "lessonView"]) fragment.set(key, initial.get(key));
     }
@@ -237,7 +257,7 @@
       const current = scenarioFor(item.id);
       const control = button((current ?? item).title, () => pickScenario(item.id));
       control.setAttribute("aria-current", String(item.id === scenarioId));
-      if (!current) control.append(element("small", "Absent in this revision"));
+      if (!current) control.append(element("small", incompleteCase(item.id) ? "Not mapped" : "Absent in this revision"));
       $("scenarios").append(control);
     }
     $("scenario-title").textContent = (scenario ?? scenarioList.find((item) => item.id === scenarioId))?.title ?? "";
@@ -827,11 +847,12 @@
   }
 
   function updateStatus(scenario) {
-    const message = !scenario ? "This use case is absent in this revision."
-      : trail.length > graphDepth ? "This level is absent in this revision. Showing the nearest available level."
+    const message = !scenario ? (incompleteCase(scenarioId) ? "This use case is not mapped in this revision." : "This use case is absent in this revision.")
+      : trail.length > graphDepth ? "This level is not mapped in this revision. Showing the nearest available level."
       : visibleGraph && selection && !indexRecords(visibleGraph).has(selection)
-        ? "The selected item is absent in this revision." : "";
+        ? "The selected item is not mapped in this revision." : "";
     $("status").textContent = message;
+    if (!scenario && !incompleteCase(scenarioId)) addEvidence($("status"), missingSnapshot(scenarioId)?.absentScenarios?.[scenarioId]);
     $("status").hidden = !message;
   }
 
@@ -1036,17 +1057,26 @@
     const onlyCase = $("change-scope").value === "case";
     const rows = [];
     const entriesSeen = new Set();
+    const incomplete = [];
     for (const item of onlyCase ? [scenarioFor(scenarioId)] : scenarioList) {
+      if (incompleteCase(item.id)) {
+        const side = missingSnapshot(item.id) === map.base ? "Before" : "After";
+        incomplete.push(item.title + " (" + side + " not mapped)");
+        continue;
+      }
       for (const row of compareGraphChangeRows(map.base.graphs, map.graphs, item.graph)) {
-        const key = JSON.stringify([row.group, row.state, row.label, row.before, row.after]);
+        const key = JSON.stringify([row.group, row.state, row.label, row.before, row.after, row.sources]);
         if (entriesSeen.has(key)) continue;
         entriesSeen.add(key);
         rows.push({ ...row, scenario: item.id });
       }
     }
+    $("incomplete").hidden = !incomplete.length;
+    $("incomplete").textContent = incomplete.length ? "Excluded from comparison · " + incomplete.join(" · ") : "";
     const schemaRows = compareDatabaseRows(map.base.tables, map.tables);
-    const counts = ["added", "removed", "changed"].map((state) => rows.filter((row) => row.state === state).length + " " + state);
-    $("changes-summary").textContent = rows.length ? counts.join(" · ") + " in the selected flows" : "This scope records no flow changes.";
+    const flowRows = rows.filter(row => row.group !== "Example values changed");
+    const counts = ["added", "removed", "changed"].map((state) => flowRows.filter((row) => row.state === state).length + " " + state);
+    $("changes-summary").textContent = flowRows.length ? counts.join(" · ") + " in the selected flows" : "No confirmed flow changes in this selection.";
     rows.push(...schemaRows);
     const groups = $("change-groups");
     groups.replaceChildren();
@@ -1082,15 +1112,23 @@
           const value = row.after ?? row.before;
           if (value && value !== row.label && !row.label.startsWith(value + " · ")) item.append(element("small", value));
         }
-        for (const source of row.evidence ?? []) {
-          const link = source.url ? element("a", source.label) : element("span", source.label);
-          if (source.url) {
-            link.href = source.url;
-            link.target = "_blank";
-            link.rel = "noopener noreferrer";
+        const sources = element("div", undefined, "change-sources");
+        for (const [side, label] of [["before", "Before"], ["after", "After"]]) {
+          const evidence = row.sources?.[side] ?? [];
+          for (const [index, source] of evidence.entries()) {
+            const suffix = evidence.length > 1 ? " " + (index + 1) : "";
+            if (source.url) {
+              const link = element("a", label + " source" + suffix);
+              link.title = source.label;
+              link.setAttribute("aria-label", link.textContent + " · " + source.label);
+              link.href = source.url;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              sources.append(link);
+            } else sources.append(element("span", label + " · " + source.label));
           }
-          item.append(link);
         }
+        if (sources.childElementCount) item.append(sources);
         if (row.path) {
           item.append(button("Show on map", () => {
             scenarioId = row.scenario;
@@ -1123,7 +1161,7 @@
     $("filters").hidden = !visibleGraph;
     updateStatus(scenario);
     $("legend").replaceChildren(element("span", "Arrows show call or data direction."));
-    if (mode === "diff") {
+    if (mode === "diff" && !incompleteCase(scenarioId)) {
       for (const [label, state] of [["Added", "added"], ["Changed", "changed"], ["Removed", "removed"]]) {
         $("legend").append(element("span", label, "tag " + state));
       }
@@ -1145,7 +1183,20 @@
   $("intro").hidden = !map.description;
   $("intro").textContent = map.description ?? "";
   $("revisions").hidden = !map.revisions?.length;
-  for (const revision of map.revisions ?? []) {
+  $("coverage").hidden = !map.coverage;
+  $("coverage").textContent = map.coverage ?? "";
+  const reviewSources = $("review-sources");
+  for (const [index, revision] of (map.revisions ?? []).entries()) {
+    if (revision.url || revision.author) {
+      const entry = element("li");
+      entry.dataset.revision = index;
+      const label = element(revision.url ? "a" : "span", revision.label);
+      if (revision.url) label.href = revision.url;
+      entry.append(label);
+      if (revision.author) entry.append(document.createTextNode(" · " + revision.author));
+      reviewSources.append(entry);
+      reviewSources.hidden = false;
+    }
     $("revisions").querySelector("ul").append(element("li", revision.label + " · " + revision.base + " → " + revision.head));
   }
   $("modes").hidden = !map.base;
@@ -1232,5 +1283,16 @@
     return true;
   }
   if (!resumeTour()) render();
+  if (outdatedLesson) {
+    $("status").hidden = false;
+    $("status").textContent = "The lesson used a different map snapshot. Start a new lesson for this map.";
+  } else if (lessonVersion && selection && visibleGraph && indexRecords(visibleGraph).has(selection)) {
+    const inspector = $("item-inspector");
+    for (const details of inspector.querySelectorAll("details.payload-details")) details.open = true;
+    updateNavOffset();
+    inspector.scrollIntoView({ block: "start" });
+    inspector.focus({ preventScroll: true });
+    highlight(inspector);
+  }
   new ResizeObserver(updateNavOffset).observe($("navigation"));
 })();
