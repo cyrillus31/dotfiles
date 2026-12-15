@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE TABLE IF NOT EXISTS passes (
   run_id TEXT REFERENCES runs, pass_id TEXT, started_at TEXT DEFAULT CURRENT_TIMESTAMP,
   role TEXT NOT NULL CHECK(role IN ('coordinator','finder','verifier','correction')),
+  context_mode TEXT,
   assignment TEXT NOT NULL, harness TEXT NOT NULL, harness_version TEXT, focus_applied INTEGER CHECK(focus_applied IN (0,1)),
   requested_model TEXT, requested_effort TEXT, prior_findings_seen INTEGER CHECK(prior_findings_seen IN (0,1)),
   PRIMARY KEY(run_id,pass_id)
@@ -46,6 +47,7 @@ CREATE TABLE IF NOT EXISTS checks (
 
 CREATE TABLE IF NOT EXISTS findings (
   run_id TEXT REFERENCES runs, defect_id TEXT, category TEXT NOT NULL,
+  scope_status TEXT,
   severity TEXT NOT NULL CHECK(severity IN ('critical','major','minor','unknown')),
   trigger TEXT NOT NULL, impact TEXT NOT NULL, evidence TEXT NOT NULL,
   verdict TEXT NOT NULL CHECK(verdict IN ('confirmed','rejected','unknown')),
@@ -94,6 +96,7 @@ CREATE VIEW IF NOT EXISTS recurring AS
     SELECT project,subject,category FROM runs JOIN findings USING(run_id)
       LEFT JOIN feedback USING(run_id,defect_id)
       WHERE status='complete' AND stale=0 AND pre_existing=0
+        AND (scope_status IS NULL OR scope_status='in_scope')
         AND coalesce(decision,verdict)='confirmed'
     UNION
     SELECT project,subject,category FROM runs JOIN comparisons USING(run_id)

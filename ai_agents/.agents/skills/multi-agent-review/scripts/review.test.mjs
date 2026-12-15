@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -39,6 +40,7 @@ const pass = (pass_id, role) => ({
   table: 'passes',
   pass_id,
   role,
+  context_mode: 'goldfish',
   harness: 'test',
   assignment: 'cart',
   requested_model: 'example',
@@ -64,6 +66,7 @@ const check = {
 const finding = {
   table: 'findings',
   defect_id: 'd1',
+  scope_status: 'in_scope',
   category: 'validation',
   severity: 'major',
   trigger: 'zero cap',
@@ -73,6 +76,47 @@ const finding = {
   reported: true,
   pre_existing: false,
 }
+
+test('a requested existing defect counts, optional improvements never drive focus or fixes', (t) => {
+  const { start, record, finish, stats, dump } = fixture(t)
+  for (const subject of ['mr:11', 'mr:12']) {
+    const { run_id: id } = start(subject)
+    record(
+      id,
+      ...turns,
+      candidate,
+      check,
+      { ...finding, pre_existing: true },
+      { ...candidate, candidate_id: 'c2', defect_id: 'd2', claim: 'Optional receipt export' },
+      { ...finding, defect_id: 'd2', scope_status: 'out_of_scope', verdict: 'unknown' },
+      { ...candidate, candidate_id: 'c3', defect_id: 'd3', claim: 'Receipt display issue' },
+      { ...check, defect_id: 'd3' },
+      { ...finding, defect_id: 'd3', scope_status: 'out_of_scope' },
+    )
+    finish(id)
+    assert.equal(dump(id).findings.find((row) => row.defect_id === 'd3').scope_status, 'out_of_scope')
+  }
+  const summary = stats()
+  assert.deepEqual(summary.recurring, [])
+  for (const row of summary.rounds)
+    assert.deepEqual([row.unique_claims, row.confirmed, row.reported, row.out_of_scope], [3, 1, 1, 2])
+})
+
+test('missing scope is refused and an undecided scope cannot pass as complete', (t) => {
+  const { start, record, finish } = fixture(t)
+  const { run_id: id } = start('mr:13')
+  record(id, ...turns, candidate, check)
+  assert.throws(() => record(id, { ...finding, scope_status: undefined }), /scope_status/)
+  record(id, { ...finding, scope_status: 'needs_decision' })
+  assert.throws(() => finish(id), /Incomplete/)
+})
+
+test('one worker playing both roles cannot complete a clean review', (t) => {
+  const { start, record, finish } = fixture(t)
+  const { run_id: id } = start('mr:14')
+  record(id, ...turns.slice(0, 3), result('v', 'reader'))
+  assert.throws(() => finish(id), /Incomplete/)
+})
 
 test('distinct changes drive focus, duplicate claims and repeat rounds do not', (t) => {
   const { start, record, finish, stats, dump, directory } = fixture(t)
@@ -210,20 +254,55 @@ test('medium and high require all roles and accept bounded corrections', (t) => 
   }
 })
 
-test('a recurring category affects one finder only, never the verifier', (t) => {
+test('a review started before migration can finish without invented scope or context', (t) => {
+  const { start, record, finish, dump, stats, directory } = fixture(t)
+  const { run_id: id } = start('mr:legacy')
+  record(id, ...turns, candidate, check)
+  const db = new DatabaseSync(join(directory, 'multi-agent-review', 'reviews.sqlite3'))
+  db.exec(`UPDATE runs SET schema='mr_review_v1';
+    DROP VIEW recurring;
+    ALTER TABLE findings DROP COLUMN scope_status;
+    ALTER TABLE passes DROP COLUMN context_mode;`)
+  db.close()
+  record(id, { ...finding, scope_status: undefined })
+  finish(id)
+  assert.equal(dump(id).passes[0].context_mode, null)
+  assert.equal(stats().rounds[0].out_of_scope, null)
+  assert.equal(stats().rounds[0].confirmed, 1)
+  assert.equal(dump(start('mr:new').run_id).schema, 'mr_review_v2')
+})
+
+test('a complete round needs fresh discovery and verification', (t) => {
+  const { start, record, finish } = fixture(t)
+  for (const i of [0, 2]) {
+    const { run_id: id } = start('mr:context')
+    record(id, ...turns.map((row, index) => (index === i ? { ...row, context_mode: 'elephant' } : row)))
+    assert.throws(() => finish(id), /Incomplete/)
+  }
+})
+
+test('only an Elephant can use history alongside a fresh finder and verifier', (t) => {
   const { start, record, finish, stats } = fixture(t)
   for (const subject of ['mr:a', 'mr:b']) {
     const { run_id: id } = start(subject)
     record(id, ...turns, candidate, { ...candidate, candidate_id: 'duplicate' }, check, finding)
     finish(id)
   }
-  const { run_id: id, focus } = start('mr:c')
+  const { run_id: id, focus } = start('mr:c', { level: 'medium' })
   assert.equal(focus, 'validation')
-  record(id, { ...turns[0], focus_applied: true }, turns[1])
-  assert.throws(() => record(id, { ...turns[2], focus_applied: true }), /one finder/)
-  record(id, turns[2], turns[3])
+  assert.throws(() => record(id, { ...turns[0], prior_findings_seen: true }), /fresh context/)
+  assert.throws(() => record(id, { ...turns[0], focus_applied: true }), /fresh context/)
+  record(
+    id,
+    { ...pass('memory', 'finder'), context_mode: 'elephant', focus_applied: true },
+    result('memory', 'historian'),
+    ...turns,
+  )
+  assert.throws(() => record(id, { ...turns[2], focus_applied: true }), /one Elephant/)
   finish(id)
-  const rounds = stats().rounds
+  const { rounds, passes } = stats()
+  const finders = passes.filter((p) => p.level === 'medium' && p.role === 'finder')
+  assert.deepEqual(finders.map((p) => p.context_mode).sort(), ['elephant', 'goldfish'])
   assert.equal(rounds.find((r) => r.run_id === id).focus_used, 1)
   const first = rounds.find((r) => r.subject === 'mr:a')
   assert.deepEqual([first.candidates, first.unique_claims, first.confirmed, first.reported], [2, 1, 1, 1])

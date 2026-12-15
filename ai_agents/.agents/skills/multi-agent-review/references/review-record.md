@@ -34,9 +34,11 @@ A pass is one worker turn. Give each pass a new ID. Follow-ups to the same worke
 
 Before dispatch, record one `passes` row per assignment. Batch independent assignments. Use roles `finder`, `verifier`, `correction`, or `coordinator`. A pass without a result stays visible after interruption.
 
+Set `context_mode` to `elephant` for the coordinator and the finder briefed on history, or `goldfish` for an isolated reviewer. Keep the mode on follow-ups. Use null for unknown isolation and mark coverage partial. Set `prior_findings_seen` separately. A fresh verifier sees current claims only. A Goldfish finder sees no claims or history hints. Only the Elephant finder (coordinator at low) may set `focus_applied` when using a recurring scenario. The recorder checks declared modes. It cannot inspect a worker's chat.
+
 ```sh
 node scripts/review.mjs record "$RUN_ID" <<'JSON'
-[{"table":"passes","pass_id":"f1","role":"finder","assignment":"Check zero and missing limits","harness":"Codex","requested_model":"example-finder","requested_effort":"low","focus_applied":false,"prior_findings_seen":false}]
+[{"table":"passes","pass_id":"f1","role":"finder","context_mode":"goldfish","assignment":"Check coupon limits","harness":"Codex","requested_model":"example-finder","requested_effort":"low","focus_applied":false,"prior_findings_seen":false}]
 JSON
 ```
 
@@ -48,15 +50,16 @@ node scripts/review.mjs record "$RUN_ID" <<'JSON'
  {"table":"candidates","pass_id":"f1","candidate_id":"c1","defect_id":"d1","location":"checkout.js:3","claim":"A zero limit lets a discount through"}]
 JSON
 node scripts/review.mjs record "$RUN_ID" <<'JSON'
-[{"table":"passes","pass_id":"v1","role":"verifier","assignment":"Trace the caller with a zero limit","harness":"Codex","prior_findings_seen":true}]
+[{"table":"passes","pass_id":"v1","role":"verifier","context_mode":"goldfish","assignment":"Trace the caller with a zero limit","harness":"Codex","prior_findings_seen":true}]
 JSON
 node scripts/review.mjs record "$RUN_ID" <<'JSON'
 [{"table":"results","pass_id":"v1","worker_id":"skeptic","status":"complete","coverage":"caller and same-input check"},
  {"table":"checks","defect_id":"d1","pass_id":"v1","method":"reproduction","verdict":"confirmed","evidence":"Zero limit, price 1000 cents, discount 250 cents. Base 1000, head 750."},
- {"table":"findings","defect_id":"d1","category":"validation","severity":"major","trigger":"Zero cap","impact":"Undercharge of 250 cents","evidence":"v1 reproduction","verdict":"confirmed","pre_existing":false,"reported":true}]
+ {"table":"findings","defect_id":"d1","scope_status":"in_scope","category":"validation","severity":"major","trigger":"Zero cap","impact":"Undercharge of 250 cents","evidence":"v1 reproduced a regression in the requested coupon calculation","verdict":"confirmed","pre_existing":false,"reported":true}]
 JSON
 ```
 
+- **Scope.** Set `scope_status` on each finding. Use `in_scope` for the requested behavior and regressions caused by the change, `out_of_scope` for separate recommendations, and `needs_decision` for an unresolved boundary. Explain the classification in `evidence`. Keep `pre_existing` and `verdict` independent. An existing defect can be the requested fix. A true observation can still be optional. A suggestion without evidence of a defect can use `unknown` and `out_of_scope` without blocking the review. Set `reported` when shown, even in the warning section. A confirmed verdict alone never authorizes editing.
 - **Measurements.** Add `harness_version` on dispatch. On return include `provider`, `actual_model`, `model_version`, `actual_effort`, `access` (api, subscription, other), `tool_calls`, `duration_seconds`, `cost_usd`, `compactions`, `context_limit_tokens`, and `output_tokens` when observed. Use null or omit unknown values. If all input counts are known, supply `input_tokens_by_call`. The recorder computes `peak_input_tokens` (9,000 above) and `total_input_tokens` (19,000). If only totals are available, set those directly. Context capacity and actual input are separate measurements.
 - **Classification.** Pick one primary category per defect or question. Use `contract`, `validation`, `state`, `retry`, `concurrency`, `data_loss`, `compatibility`, `performance`, `configuration`, `user_flow`, `observability`, or `other`. Use `critical` for severe or irreversible effects, `major` for substantial failures, `minor` for limited effects, or `unknown` when unresolved. Verdicts are `confirmed`, `rejected`, and `unknown`. Record contrary checks as well as supporting checks. A confirmed finding requires a completed check by a separate worker.
 - **Decisions.** Use `user_input` for unavailable facts, `product_decision` for intended behavior, or `production_decision` for deployment, operations or risk acceptance. A missing test alone is a verification gap. Only link `defect_id` when there is a real candidate. Set `blocking` if the missing answer prevents a conclusion. Record a resolution only after receiving an authoritative answer.
@@ -84,6 +87,10 @@ node scripts/review.mjs stats 'shop/checkout'
 Use `partial` or `failed` with `gaps` when checks remain open or fail. Set `stale` to true if revisions changed and null if unknown. A stopped coordinator can leave a running record. Check it with `export` before retrying a write. Each batch commits entirely or rolls back. If the original review cannot resume, finish it with its actual gaps.
 
 Both read commands return JSON. The [SQLite schema](../scripts/schema.sql) defines every field and link. Join by `run_id` plus `pass_id`, `defect_id`, or `question_id` within a round. Count unique defects from `findings`. Counting candidate or check rows instead inflates the total. In statistics, an empty comparisons array means unmeasured.
+
+Round totals separate reported `out_of_scope` items from `confirmed` and `reported` in-scope findings. The original candidate count includes all observations. Only count missed defects within the original scope. Keep an optional recommendation out of the comparison even if someone later implements it.
+
+New rounds use `mr_review_v2`. Earlier rounds can finish without the new fields. Missing scope and context stay null. When a finding has no recorded scope, the round's optional count is unknown and that finding retains its original counting rules.
 
 ## 4. Add later evidence
 

@@ -11,7 +11,6 @@ process.umask(0o077)
 mkdirSync(directory, { recursive: true, mode: 0o700 })
 const db = new DatabaseSync(join(directory, 'reviews.sqlite3'))
 db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;')
-db.exec(readFileSync(new URL('schema.sql', import.meta.url), 'utf8'))
 
 const all = (sql, ...args) => db.prepare(sql).all(...args)
 const one = (sql, ...args) => db.prepare(sql).get(...args)
@@ -132,6 +131,7 @@ function start(row) {
   const focus_count = hint?.subjects ?? 0
   insert('runs', {
     ...row,
+    schema: 'mr_review_v2',
     run_id,
     round,
     focus,
@@ -145,6 +145,7 @@ function start(row) {
 }
 
 function record(review, events) {
+  const legacy = review.schema === 'mr_review_v1'
   requireValue(Array.isArray(events) && events.length, 'Supply a nonempty JSON array')
   for (const { table, ...row } of events) {
     requireValue(
@@ -158,12 +159,23 @@ function record(review, events) {
     if (table === 'feedback' || table === 'comparisons' || table === 'misses')
       requireValue(review.status !== 'running', 'Finish the independent review first')
     if (row.category !== undefined) requireValue(categories.includes(row.category), 'Unknown category')
+    if (table === 'findings' && (!legacy || row.scope_status != null))
+      requireValue(
+        ['in_scope', 'out_of_scope', 'needs_decision'].includes(row.scope_status),
+        'Set scope_status for each finding',
+      )
+    if (table === 'passes' && row.context_mode != null) {
+      requireValue(['elephant', 'goldfish'].includes(row.context_mode), 'Invalid context_mode')
+      if (row.role === 'finder' && row.context_mode === 'goldfish')
+        requireValue(!row.prior_findings_seen && !row.focus_applied, 'Goldfish finders need fresh context')
+    }
     if (table === 'passes' && row.focus_applied)
       requireValue(
         review.focus &&
-          row.role === 'finder' &&
+          (row.context_mode === 'elephant' || (legacy && row.context_mode == null)) &&
+          (row.role === 'finder' || row.role === 'coordinator') &&
           !one('SELECT 1 FROM passes WHERE run_id=? AND focus_applied=1', id),
-        'Only one finder can use an eligible history hint',
+        'Only one Elephant finder or coordinator can use an eligible history hint',
       )
     if (table === 'candidates')
       requireValue(
@@ -214,16 +226,20 @@ function finish(review, row) {
   requireValue(['complete', 'partial', 'failed'].includes(row.status), 'Invalid final status')
   const [finders, verifiers, maximum] = limits[review.level]
   const counts = one(
-    `SELECT count(*) FILTER(WHERE role='finder' AND status='complete') AS finders,
-    count(*) FILTER(WHERE role='verifier' AND status='complete') AS verifiers,
+    `SELECT count(DISTINCT worker_id) FILTER(WHERE role='finder' AND status='complete') AS finders,
+    count(DISTINCT worker_id) FILTER(WHERE role='finder' AND context_mode='goldfish' AND status='complete') AS fresh,
+    count(DISTINCT worker_id) FILTER(WHERE role='verifier' AND status='complete') AS verifiers,
+    count(DISTINCT worker_id) FILTER(WHERE role IN ('finder','verifier') AND status='complete') AS reviewers,
     count(*) FILTER(WHERE role<>'coordinator') AS turns,
-    count(*) FILTER(WHERE status IS NULL OR status<>'complete') AS incomplete
+    count(*) FILTER(WHERE status IS NULL OR status<>'complete') AS incomplete,
+    count(*) FILTER(WHERE context_mode IS NULL OR (role='verifier' AND context_mode<>'goldfish')) AS unverified_context
     FROM passes LEFT JOIN results USING(run_id,pass_id) WHERE run_id=?`,
     id,
   )
   const unreviewed = one(
     `SELECT 1 FROM candidates LEFT JOIN findings USING(run_id,defect_id)
-    WHERE run_id=? AND (verdict IS NULL OR verdict='unknown')`,
+    WHERE run_id=? AND (verdict IS NULL OR scope_status='needs_decision'
+      OR (verdict='unknown' AND scope_status IS NOT 'out_of_scope'))`,
     id,
   )
   const blocked = one(
@@ -239,7 +255,10 @@ function finish(review, row) {
     )
     requireValue(
       counts.finders >= finders &&
+        (review.schema === 'mr_review_v1' ||
+          (!counts.unverified_context && counts.fresh >= Math.max(1, finders - 1))) &&
         counts.verifiers >= verifiers &&
+        counts.reviewers >= finders + verifiers &&
         !counts.incomplete &&
         counts.turns <= maximum &&
         !unreviewed &&
@@ -272,26 +291,30 @@ function stats(project) {
     rounds: query(`SELECT run_id,subject,round,level,status,stale,started_at,focus,focus_count,
       (SELECT count(*) FROM candidates c WHERE c.run_id=r.run_id) AS candidates,
       (SELECT count(DISTINCT defect_id) FROM candidates c WHERE c.run_id=r.run_id) AS unique_claims,
-      (SELECT count(*) FROM findings f WHERE f.run_id=r.run_id AND verdict='confirmed' AND pre_existing=0) AS confirmed,
-      (SELECT count(*) FROM findings f WHERE f.run_id=r.run_id AND reported=1) AS reported,
+      (SELECT count(*) FROM findings f WHERE f.run_id=r.run_id AND verdict='confirmed'
+        AND (scope_status='in_scope' OR (scope_status IS NULL AND pre_existing=0))) AS confirmed,
+      (SELECT count(*) FROM findings f WHERE f.run_id=r.run_id AND reported=1
+        AND (scope_status='in_scope' OR scope_status IS NULL)) AS reported,
+      (SELECT CASE WHEN count(*)=count(scope_status) THEN count(*) FILTER(WHERE scope_status='out_of_scope' AND reported=1) END
+        FROM findings f WHERE f.run_id=r.run_id) AS out_of_scope,
       (SELECT count(*) FROM passes p WHERE p.run_id=r.run_id AND focus_applied=1) AS focus_used
       FROM runs r WHERE project=? ORDER BY started_at,subject,round`),
     recurring: query(
       'SELECT category,subjects FROM recurring WHERE project=? ORDER BY subjects DESC,category',
     ),
     findings:
-      query(`SELECT status,stale,category,severity,verdict,pre_existing,reported,decision AS human_decision,count(*) AS defects
+      query(`SELECT status,stale,category,severity,verdict,scope_status,pre_existing,reported,decision AS human_decision,count(*) AS defects
       FROM findings JOIN runs USING(run_id) LEFT JOIN feedback USING(run_id,defect_id)
-      WHERE project=? GROUP BY status,stale,category,severity,verdict,pre_existing,reported,decision`),
+      WHERE project=? GROUP BY status,stale,category,severity,verdict,scope_status,pre_existing,reported,decision`),
     questions: query(`SELECT kind,category,blocking,count(*) AS raised,count(*)-count(answer) AS open
       FROM questions JOIN runs USING(run_id) LEFT JOIN resolutions USING(run_id,question_id)
       WHERE project=? GROUP BY kind,category,blocking`),
-    passes: query(`SELECT level,role,actual_model,actual_effort,results.status,count(*) AS turns,
+    passes: query(`SELECT level,role,context_mode,actual_model,actual_effort,results.status,count(*) AS turns,
       count(total_input_tokens) AS measured_inputs,avg(total_input_tokens) AS mean_input_tokens,
       avg(peak_input_tokens) AS mean_peak_tokens,avg(output_tokens) AS mean_output_tokens,
       avg(duration_seconds) AS mean_seconds,avg(cost_usd) AS mean_cost_usd
       FROM passes JOIN runs USING(run_id) LEFT JOIN results USING(run_id,pass_id)
-      WHERE project=? GROUP BY level,role,actual_model,actual_effort,results.status`),
+      WHERE project=? GROUP BY level,role,context_mode,actual_model,actual_effort,results.status`),
     comparisons: query(`SELECT level,reviewer,model,count(*) AS compared,sum(miss_count>0) AS with_misses,
       sum(miss_count) AS misses,avg(miss_count>0) AS fraction_with_misses
       FROM comparisons JOIN runs USING(run_id) WHERE project=? AND comparable=1
@@ -319,6 +342,15 @@ function execute() {
 
 db.exec('BEGIN IMMEDIATE')
 try {
+  // Preserve legacy verdicts without guessing whether the user authorized a fix.
+  for (const [table, field] of [['findings', 'scope_status'], ['passes', 'context_mode']]) {
+    const columns = all('PRAGMA table_info(' + table + ')')
+    if (columns.length && !columns.some((column) => column.name === field)) {
+      db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + field + ' TEXT')
+      if (table === 'findings') db.exec('DROP VIEW IF EXISTS recurring')
+    }
+  }
+  db.exec(readFileSync(new URL('schema.sql', import.meta.url), 'utf8'))
   const result = execute()
   db.exec('COMMIT')
   console.log(JSON.stringify(result))
