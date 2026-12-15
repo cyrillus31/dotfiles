@@ -172,10 +172,10 @@ function record(review, events) {
     if (table === 'passes' && row.focus_applied)
       requireValue(
         review.focus &&
-          (row.context_mode === 'elephant' || (legacy && row.context_mode == null)) &&
-          (row.role === 'finder' || row.role === 'coordinator') &&
+          ((row.role === 'coordinator' && row.context_mode === 'elephant') ||
+            (legacy && row.role === 'finder' && row.context_mode == null)) &&
           !one('SELECT 1 FROM passes WHERE run_id=? AND focus_applied=1', id),
-        'Only one Elephant finder or coordinator can use an eligible history hint',
+        'Only the Elephant coordinator can use a history hint once per round',
       )
     if (table === 'candidates')
       requireValue(
@@ -227,12 +227,12 @@ function finish(review, row) {
   const [finders, verifiers, maximum] = limits[review.level]
   const counts = one(
     `SELECT count(DISTINCT worker_id) FILTER(WHERE role='finder' AND status='complete') AS finders,
-    count(DISTINCT worker_id) FILTER(WHERE role='finder' AND context_mode='goldfish' AND status='complete') AS fresh,
     count(DISTINCT worker_id) FILTER(WHERE role='verifier' AND status='complete') AS verifiers,
     count(DISTINCT worker_id) FILTER(WHERE role IN ('finder','verifier') AND status='complete') AS reviewers,
     count(*) FILTER(WHERE role<>'coordinator') AS turns,
     count(*) FILTER(WHERE status IS NULL OR status<>'complete') AS incomplete,
-    count(*) FILTER(WHERE context_mode IS NULL OR (role='verifier' AND context_mode<>'goldfish')) AS unverified_context
+    count(*) FILTER(WHERE context_mode IS NOT
+      CASE WHEN role='coordinator' THEN 'elephant' ELSE 'goldfish' END) AS unverified_context
     FROM passes LEFT JOIN results USING(run_id,pass_id) WHERE run_id=?`,
     id,
   )
@@ -255,8 +255,7 @@ function finish(review, row) {
     )
     requireValue(
       counts.finders >= finders &&
-        (review.schema === 'mr_review_v1' ||
-          (!counts.unverified_context && counts.fresh >= Math.max(1, finders - 1))) &&
+        (review.schema === 'mr_review_v1' || !counts.unverified_context) &&
         counts.verifiers >= verifiers &&
         counts.reviewers >= finders + verifiers &&
         !counts.incomplete &&

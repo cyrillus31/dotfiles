@@ -34,7 +34,7 @@ A pass is one worker turn. Give each pass a new ID. Follow-ups to the same worke
 
 Before dispatch, record one `passes` row per assignment. Batch independent assignments. Use roles `finder`, `verifier`, `correction`, or `coordinator`. A pass without a result stays visible after interruption.
 
-Set `context_mode` to `elephant` for the coordinator and the finder briefed on history, or `goldfish` for an isolated reviewer. Keep the mode on follow-ups. Use null for unknown isolation and mark coverage partial. Set `prior_findings_seen` separately. A fresh verifier sees current claims only. A Goldfish finder sees no claims or history hints. Only the Elephant finder (coordinator at low) may set `focus_applied` when using a recurring scenario. The recorder checks declared modes. It cannot inspect a worker's chat.
+Set `context_mode` to `elephant` only for the coordinator. Use `goldfish` for all finders, verifiers and correction turns. Use null for unknown isolation and mark coverage partial. Set `prior_findings_seen` separately. A fresh verifier sees current claims only. A finder sees no claims or history hints. Only the coordinator can record `focus_applied=true`, once per round, when checking a recurring scenario after discovery. The recorder checks declared modes. It cannot inspect a worker's chat.
 
 ```sh
 node scripts/review.mjs record "$RUN_ID" <<'JSON'

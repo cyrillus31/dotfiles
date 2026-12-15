@@ -77,7 +77,7 @@ const finding = {
   pre_existing: false,
 }
 
-test('a requested existing defect counts, optional improvements never drive focus or fixes', (t) => {
+test('a requested existing defect counts, optional improvements never drive focus', (t) => {
   const { start, record, finish, stats, dump } = fixture(t)
   for (const subject of ['mr:11', 'mr:12']) {
     const { run_id: id } = start(subject)
@@ -281,7 +281,19 @@ test('a complete round needs fresh discovery and verification', (t) => {
   }
 })
 
-test('only an Elephant can use history alongside a fresh finder and verifier', (t) => {
+test('a medium review cannot count an Elephant as its second finder or correction', (t) => {
+  const { start, record, finish } = fixture(t)
+  for (const role of ['finder', 'correction']) {
+    const { run_id: id } = start('mr:isolated', { level: 'medium' })
+    record(id, ...turns)
+    if (role === 'correction') record(id, pass('f2', 'finder'), result('f2', 'second'))
+    record(id, { ...pass('extra', role), context_mode: 'elephant' }, result('extra', 'historian'))
+    assert.throws(() => finish(id), /Incomplete/)
+    finish(id, { status: 'partial', gaps: 'reviewer saw project history' })
+  }
+})
+
+test('only the coordinator can use history after independent discovery', (t) => {
   const { start, record, finish, stats } = fixture(t)
   for (const subject of ['mr:a', 'mr:b']) {
     const { run_id: id } = start(subject)
@@ -292,17 +304,15 @@ test('only an Elephant can use history alongside a fresh finder and verifier', (
   assert.equal(focus, 'validation')
   assert.throws(() => record(id, { ...turns[0], prior_findings_seen: true }), /fresh context/)
   assert.throws(() => record(id, { ...turns[0], focus_applied: true }), /fresh context/)
-  record(
-    id,
-    { ...pass('memory', 'finder'), context_mode: 'elephant', focus_applied: true },
-    result('memory', 'historian'),
-    ...turns,
-  )
-  assert.throws(() => record(id, { ...turns[2], focus_applied: true }), /one Elephant/)
+  const memory = { ...pass('memory', 'coordinator'), context_mode: 'elephant', focus_applied: true }
+  assert.throws(() => record(id, { ...memory, role: 'finder' }), /coordinator/)
+  assert.throws(() => record(id, { ...turns[2], focus_applied: true }), /coordinator/)
+  record(id, ...turns, pass('f2', 'finder'), result('f2', 'second'), memory, result('memory', 'lead'))
+  assert.throws(() => record(id, { ...memory, pass_id: 'again' }), /once per round/)
   finish(id)
   const { rounds, passes } = stats()
   const finders = passes.filter((p) => p.level === 'medium' && p.role === 'finder')
-  assert.deepEqual(finders.map((p) => p.context_mode).sort(), ['elephant', 'goldfish'])
+  assert.deepEqual(finders.map((p) => [p.context_mode, p.turns]), [['goldfish', 2]])
   assert.equal(rounds.find((r) => r.run_id === id).focus_used, 1)
   const first = rounds.find((r) => r.subject === 'mr:a')
   assert.deepEqual([first.candidates, first.unique_claims, first.confirmed, first.reported], [2, 1, 1, 1])
