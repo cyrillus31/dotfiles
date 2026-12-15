@@ -30,7 +30,8 @@ def main():
     command = ['stow', '--target=' + target, '--ignore=(^|/)(README[^/]*|\\.DS_Store|[^/]*\\.example)$']
     if obsolete and not dry_run:
         command += ['-D', *obsolete]
-    command += ['-R', *desired]
+    # Restowing shared packages can remove a directory another package still needs.
+    command += ['-S', *desired]
     subprocess.run([*command, '--simulate'], check=True)
     if dry_run:
         return

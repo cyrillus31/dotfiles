@@ -97,7 +97,11 @@ class DotfilesTests(unittest.TestCase):
             subprocess.run(['make', 'codex-setup', f'STOW_TARGET={target}'], cwd=ROOT, capture_output=True, check=True)
             self.assertFalse((target / '.codex').is_symlink())
             self.assertTrue((target / '.codex/AGENTS.md').is_symlink())
-            self.assertEqual(len(list((target / '.agents/skills').glob('*/SKILL.md'))), 24)
+            source = ROOT / 'ai_agents/.agents/skills'
+            expected = {skill.parent.name for skill in source.glob('*/SKILL.md')}
+            installed = {skill.parent.name for skill in (target / '.agents/skills').glob('*/SKILL.md')}
+            self.assertIn('multi-agent-review', expected)
+            self.assertEqual(installed, expected)
             self.assertTrue((target / '.codex/config.toml').is_file())
             self.assertFalse((target / '.codex/config.toml.example').exists())
             self.assertFalse((target / 'README.md').exists())
@@ -113,6 +117,8 @@ class DotfilesTests(unittest.TestCase):
             subprocess.run(['make', 'reconcile', 'PROFILE=common', f'STOW_TARGET={target}', f'CURRENT_PROFILE={state}'], cwd=ROOT, capture_output=True, check=True)
             self.assertFalse((target / '.aerospace.toml').exists())
             self.assertTrue((target / '.shellrc.sh').exists())
+            self.assertTrue((target / '.shellrc.d/aliases.sh').is_file())
+            self.assertTrue((target / '.shellrc.d/rusyvibes.sh').is_file())
             self.assertEqual((target / 'unrelated').read_text(), 'keep')
             self.assertEqual(state.read_text(), 'common\n')
 
