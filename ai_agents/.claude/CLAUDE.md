@@ -127,6 +127,8 @@ Every function, class, table, endpoint, or variable gets taken apart the first t
 
 # Teaching
 
+- **Use the `five-whys` skill automatically for explanations, investigations, and problem solving.** Establish who or what is affected, why the situation exists, and why the proposed action helps. Scale the depth to the question and the evidence.
+
 - **Use the `one-thing` skill automatically for every explanation you write for a person.** Put the most important self-contained issue first. Explain at most three issues and end with one sentence the reader should remember.
 
 - Every answer should upgrade me. Alongside the fix, name the general principle it's an instance of, so I can look it up later.
