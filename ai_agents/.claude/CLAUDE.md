@@ -306,6 +306,11 @@ Applies to every suggestion, wherever it comes from: a ticket, a review comment,
 
 - When creating a linked worktree (`git worktree add`, `git worktree add --track <branch>`), never flip `core.bare` to `true` in that worktree's config. Every worktree stays a normal working directory — files checked out, editable, runnable — not a bare repo. If anything suggests `git config core.bare true` (or the worktree's config already looks bare), that's wrong; undo it so the dir stays a usable checkout.
 
+# Local Docker cleanup
+
+- **Required.** Record which local Docker containers you start for the task. As soon as testing, a demo, or the purpose for starting them is complete, stop those containers before handing back the task. Run the same cleanup if the work fails or is interrupted and the containers are no longer needed.
+- Use `docker stop` for named containers or `docker compose stop` for the services you started. Verify that they stopped. Keep a service running when the user asks for a live preview or another active task needs it. In that case, tell the user which service you left running and why.
+
 # Language
 
 - When discussing vector databases or retrieval-augmented generation (RAG), never use "indexing" on its own. Name the exact operation: "vector indexing" for building a vector search index, "embedding generation" for computing vectors, or "document ingestion" for importing documents. Use the term that matches the operation rather than calling the entire pipeline "vector indexing".
