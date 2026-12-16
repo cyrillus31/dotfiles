@@ -103,6 +103,18 @@ def diff_signals(source, review, flags):
     return sorted(found & enabled)
 
 
+def batch_scenarios(assignments, pending, missing):
+    """Keep primary assignments and stop at the first higher-priority non-scenario gap."""
+    owners = [action for action in assignments if action in missing]
+    extra = {}
+    for index, action in enumerate(pending[: 2 * len(owners)]):
+        if action not in missing or len(action) > 160:
+            break
+        owner = owners[index % len(owners)]
+        extra.setdefault(owner, []).append(action)
+    return extra
+
+
 def scenario_gaps(db, run_id):
     return [
         row[0]
@@ -250,6 +262,7 @@ def schedule(db, command, run_id, request):
     priority = []
     signals = []
     missing_actions = []
+    extra_actions = {}
     if command == "plan":
         require(phase == "plan", "Plan already reserved")
         paths = scenarios(request.get("paths", []))
@@ -366,6 +379,10 @@ def schedule(db, command, run_id, request):
             ):
                 phase = wave = "gap"
                 assignments = gaps[:spare]
+                if flags.get("scenario_batching"):
+                    extra_actions = batch_scenarios(
+                        assignments, gaps[spare:], missing_actions
+                    )
             elif not budget["verifiers"]:
                 phase, assignments = "decide", []
             else:
@@ -403,6 +420,8 @@ def schedule(db, command, run_id, request):
             cues.append("scenario_review")
         if "scenario_review" in cues and flags.get("single_change_scenario"):
             cues.append("single_change_scenario")
+        if "scenario_review" in cues and flags.get("behavior_inventory"):
+            cues.append("behavior_inventory")
         if flags.get("scenario_coverage") and (
             assignment in missing_actions or pass_id == "initial-1"
         ):
@@ -453,6 +472,9 @@ def schedule(db, command, run_id, request):
         checks = scenarios(selected.get(pass_id, []))
         require(set(checks) <= CHECKS.keys(), "Unknown planning check")
         job = dispatch[-1]
+        if assignment in extra_actions:
+            job["additional_scenarios"] = extra_actions[assignment]
+            cues.append("scenario_batching")
         job["prompt"] = briefs.build(db, review, job, budget, flags, checks, cues)
     db.execute("UPDATE workflow SET phase=? WHERE run_id=?", (phase, run_id))
     return {
@@ -562,6 +584,15 @@ def run(command, run_id, request):
             info["scenario_coverage"] = (
                 "Plan ranked scenarios or [] if none apply. See guide scenarios."
             )
+            if (
+                flags.get("behavior_inventory")
+                and flags.get("scenario_review")
+                and flags.get("user_scenario")
+            ):
+                info["scenario_coverage"] += (
+                    " Read changed and removed conditions first. Plan concrete input → action cases across distinct caller-visible effects. "
+                    "Include existing states that skip a new path. Rank by impact and keep technical risks assigned."
+                )
         if "notes" in info:
             info["notes"] = list(info["notes"])
         return info

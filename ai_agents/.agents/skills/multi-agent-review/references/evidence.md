@@ -47,6 +47,10 @@
 
 ## Release history
 
+**0.7.2** — `behavior_inventory` asks reviewers to check distinct effects before tracing one in detail. `scenario_batching` assigns up to three uncovered actions per spare reviewer and reserves the same verification budget. A draft that required two branches for one action left less room for other changes in a small trial. We dropped it.
+
+In six synthetic changes, 0.7.2 recorded evidence for 39 of 39 planned actions. Version 0.7.1 covered 21 of 22. Both used 23 worker turns and surfaced all 19 planted behavior changes, including open product decisions. Confirmed in-scope matches were 16 and 17 respectively. The plans differed and each configuration ran once per change. These results support broader recorded coverage. They do not establish better defect detection. On five historical changes the candidate checked 20 of 25 planned actions and matched none of 13 reviewer-reported behavior issues. All five reviews were partial. Keep human review. See the [scenario controls](review-record.md#scenario-evidence).
+
 **0.7.1** — A second edit can hide the effect of the first. With `single_change_scenario` on, the assigned finder checks the result after one change, before any corrective action. The worker budget stays fixed. The benchmark records run IDs and rejects missing or repeated IDs. Copying one pair three times could produce a false pass. The scoring fix has a regression test. The new prompt missed two technical issues that both earlier versions found in the same small comparison. One attempt per change cannot establish the cause. Keep human review.
 
 **0.7.0** — One reviewer can derive a user action independently and check concrete values that should change or stay fixed. The coordinator records [scenario evidence](review-record.md#scenario-evidence). The scheduler routes uncovered actions to spare discovery turns. The recorder keeps uncovered reviews partial. Three separate switches control these behaviors. Worker and tool limits stay fixed. Coverage measures recorded checks. A higher detection rate needs a separate comparison on unseen changes.

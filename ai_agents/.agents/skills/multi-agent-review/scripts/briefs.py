@@ -13,6 +13,8 @@ SIGNALS = {
     "user_scenario": "Trace one ordinary action using only inputs the person can obtain. Check the final effect and what must stay unchanged after an edit, cancellation or resume.",
     "independent_scenarios": "Independently choose an action from the caller’s perspective. Predict the result using available inputs before reading code.",
     "scenario_review": "Trace one ordinary action from its entry point. Use non-default values. Check what changes and what must stay unchanged.",
+    "scenario_batching": "Check additional_scenarios in order within budget. Record separate traces or gaps.",
+    "behavior_inventory": "First scan changed and removed lines for distinct caller-visible effects. For each, try the smallest input that exposes a difference. Include old callers and defaults. Report each regression briefly before detailing one trace.",
     "single_change_scenario": "From an existing state, vary only one input or condition. Check the result before any corrective action.",
     "scenario_coverage": "Give initial_state, expected and actual as small objects. Use matching fields. Include action, status (passed/failed/blocked), evidence location and any related claim.",
     "test_reload": "Would an added test reload hide a missing screen update? Distinguish a persistence test.",
@@ -87,6 +89,8 @@ def build(db, review, job, budget, flags, selected, cues=()):
         instructions.append(
             "Check your assignment against the scope. For each defect give location, trigger, expected behavior, base and head results, impact and causal link. Zero findings is valid."
         )
+        if "additional_scenarios" in job:
+            data["additional_scenarios"] = job["additional_scenarios"]
         if "shared_plan" in job:
             data["other_assignments"] = [
                 item for item in job["shared_plan"] if item != job["assignment"]

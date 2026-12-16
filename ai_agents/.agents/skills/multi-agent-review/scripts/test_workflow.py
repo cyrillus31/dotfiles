@@ -259,6 +259,95 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("ordinary action", gap["dispatch"][0]["prompt"])
         self.assertEqual(gap["scenario_gaps"], ["open list"])
 
+    def test_batch_assigns_uncovered_actions_without_granting_coverage(self):
+        actions = ["change color", "clear color", "restore color", "reopen"]
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                self.start(settings=f"scenario_batching: {str(enabled).lower()}")
+                plan = self.call(
+                    "plan", {"assignments": ["edit", "quality"], "scenarios": actions}
+                )
+                self.assertNotIn(actions[1], json.dumps(plan["dispatch"]))
+                self.call(
+                    "submit", [self.result("initial-1"), self.result("initial-2")]
+                )
+                gap = self.call("next")
+                (job,) = gap["dispatch"]
+                self.assertEqual(job["assignment"], actions[0])
+                self.assertEqual(
+                    job.get("additional_scenarios", []), actions[1:3] if enabled else []
+                )
+                self.assertEqual(actions[1] in job["prompt"], enabled)
+                self.assertNotIn(actions[3], job["prompt"])
+                self.assertEqual(gap["remaining"], 1)
+                verify = self.call("submit", [self.result("gap-1")])
+                self.assertEqual(verify["phase"], "verify")
+                self.assertEqual(verify["scenario_gaps"], actions)
+                self.assertNotIn(actions[1], verify["dispatch"][0]["prompt"])
+                self.call("submit", [self.result("verify-1")])
+                with self.assertRaisesRegex(ValueError, "clear color"):
+                    self.call(
+                        "finish",
+                        {
+                            "status": "complete",
+                            "coverage": "edit",
+                            "stale": False,
+                            "uncovered_areas": [],
+                        },
+                    )
+                finished = self.call(
+                    "finish",
+                    {
+                        "status": "partial",
+                        "coverage": "edit",
+                        "stale": False,
+                        "gaps": "Missing action traces",
+                        "uncovered_areas": actions,
+                    },
+                )
+                self.assertEqual(finished["status"], "partial")
+
+    def test_batch_respects_priority_budget_and_distinct_assignments(self):
+        actions = ["save", "cancel", "retry", "resume", "edit", "delete", "undo"]
+        self.assertEqual(
+            workflow.batch_scenarios(actions[:2], actions[2:], actions),
+            {"save": ["retry", "edit"], "cancel": ["resume", "delete"]},
+        )
+        self.assertEqual(workflow.batch_scenarios(["migration"], actions, actions), {})
+        self.assertEqual(
+            workflow.batch_scenarios(
+                ["save"], ["cancel", "rollback", "retry"], actions
+            ),
+            {"save": ["cancel"]},
+        )
+        long_action = "a" * 161
+        self.assertEqual(
+            workflow.batch_scenarios(
+                ["save"], [long_action, "cancel"], actions + [long_action]
+            ),
+            {},
+        )
+
+    def test_inventory_is_optional_and_keeps_technical_assignment_isolated(self):
+        for disabled in (
+            None,
+            "user_scenario",
+            "scenario_review",
+            "behavior_inventory",
+        ):
+            with self.subTest(disabled=disabled):
+                info = self.start(settings=f"{disabled}: false" if disabled else "")
+                self.assertEqual(
+                    "changed and removed" in info["scenario_coverage"], disabled is None
+                )
+                first, technical = self.call(
+                    "plan", {"assignments": ["save", "recovery"]}
+                )["dispatch"]
+                self.assertEqual(
+                    "changed and removed" in first["prompt"], disabled is None
+                )
+                self.assertNotIn("changed and removed", technical["prompt"])
+
     def test_single_change_only_reaches_scenario_reviewers(self):
         cue = "vary only one input"
         for disabled in (
@@ -687,6 +776,7 @@ class WorkflowTests(unittest.TestCase):
                 "independent_scenarios",
                 "scenario_review",
                 "single_change_scenario",
+                "behavior_inventory",
                 "scenario_coverage",
             ],
         )

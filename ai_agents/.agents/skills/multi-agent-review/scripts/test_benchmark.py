@@ -76,8 +76,22 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(
                 benchmark.blind_features(inactive, "medium"),
                 benchmark.blind_features(
-                    {**inactive, "single_change_scenario": False}, "medium"
+                    {
+                        **inactive,
+                        "single_change_scenario": False,
+                        "behavior_inventory": False,
+                    },
+                    "medium",
                 ),
+            )
+        for level, parent in (
+            ("low", None),
+            ("medium", "gap_discovery"),
+            ("high", "scenario_coverage"),
+        ):
+            inactive = {**baseline, parent: False} if parent else baseline
+            self.assertNotIn(
+                "scenario_batching", benchmark.blind_features(inactive, level)
             )
         with tempfile.TemporaryDirectory() as temp:
             override = Path(temp) / "experiment.yaml"

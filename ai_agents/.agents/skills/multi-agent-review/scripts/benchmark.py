@@ -125,11 +125,13 @@ def blind_features(flags, level):
     if "user_scenario" not in active:
         active -= {"scenario_review", "independent_scenarios"}
     if "scenario_review" not in active:
-        active.discard("single_change_scenario")
+        active -= {"behavior_inventory", "single_change_scenario"}
     if level != "high" or "independent_verification" not in active:
         active.discard("second_verifier")
     if level == "low":
         active -= {"multiple_finders", "gap_discovery"}
+    if not {"gap_discovery", "scenario_coverage"} <= active:
+        active.discard("scenario_batching")
     if level == "low" or "independent_verification" not in active:
         active -= {"dedicated_checks", "corrections"}
     if not active.intersection({"multiple_finders", "gap_discovery"}):
