@@ -1,7 +1,7 @@
 ---
 name: multi-agent-review
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
 description: Run a read-only multi-agent review of a merge request, branch, or local diff. Use for independent discovery, verification, project-specific lessons, review statistics and follow-up decisions. For combined review and fix requests, use this skill only for the review. Skip implementation-only and ordinary single-reviewer requests.
 ---
 
@@ -84,7 +84,8 @@ Follow [the local workflow](references/review-record.md) at every level, includi
 3. **Discover independently.** Submit distinct assignments, available model IDs and changed repository-relative `paths` to `plan`. Compare base with head. If the target advanced, check the proposed merge against it too. Record actual tested revisions, results, gaps and candidates. Assign IDs before grouping by cause and impact. Leave unknown measurements null.
 4. **Check coverage and learn.** Run `reflect` after all initial results. Compare the plan with actual evidence. Use the private checklist below. Submit material gaps in priority order to `next`. Run any extra finders on the same snapshot, record results and call `next` again with remaining gaps. Preserve unchecked areas for the report.
 5. **Challenge claims.** Give both waves' unique claims to every verifier without identities, severity or verdicts. Record a check per claim per verifier. With no claims, check the riskiest untested scenario blind. Independently challenge a verifier's new finding too. If turns remain, send `next` the `priority` IDs of consequential or disputed claims, highest impact first. Give each assigned fresh verifier only its single neutral claim, the common brief and code. Withhold all earlier verdicts. Record skipped IDs as lacking an extra check. Advance to `decide` before recording verdicts.
-6. **Decide from evidence.** Personally check the decisive evidence. Confirm only reachable effects with concrete impact, independent challenge and corroboration. If a reproduction fails, find the first divergence and test the narrower claim. A retry may prevent a second write yet lose the original receipt. Resolve conflicting evidence with a targeted check within budget. Otherwise keep the verdict unknown. Record rejected claims with reasons. Skip preferences and speculative cleanup. Never decide by vote or require a finding.
+6. **Decide from evidence.** Confirm only reachable effects with concrete impact, independent challenge and corroboration. If a reproduction fails, find the first divergence and test the narrower claim. Record rejected claims with reasons. Skip preferences and speculative cleanup. Never decide by vote or require a finding.
+7. **Resolve disagreements.** When verifier or correction checks both confirm and reject the same claim, the coordinator checks the disputed condition within budget. Record the final finding and a [verdict resolution](references/review-record.md#resolve-conflicting-verdicts) with the reason and supporting evidence. If the evidence cannot settle it, record `unknown`, explain the gap and finish as `partial`.
 
 ## Learn from project evidence
 
@@ -99,8 +100,8 @@ Before freezing the report, identify what the initial checks missed and the smal
 Use these short briefs with the actual scope, revision, role, limits and trusted checks filled in.
 
 > **Finder.** Read only. Do not delegate or publish. For your assignment, trace a concrete input from caller to visible result. Give location, trigger, expected, base and head results, impact, evidence and link to scope. Separate observations from predictions. Tag optional improvements OUT OF SCOPE. Return coverage and gaps even with zero findings.
-
-> **Verifier.** Read only. Do not delegate or publish. Try to disprove each claim. Check guards and trace the same input before and after. Would the requested outcome still work without this fix? Return IDs, evidence for and against, verdicts, scope assessments and gaps.
+>
+> **Verifier.** Read only. Do not delegate or publish. Try to disprove each claim. Check guards and trace the same input before and after. Would the requested outcome still work without this fix? For each ID, give the input, relevant settings, evidence for and against, verdict, scope and gaps.
 
 ## Finish with the report
 

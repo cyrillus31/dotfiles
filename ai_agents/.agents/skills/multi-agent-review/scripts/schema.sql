@@ -72,6 +72,20 @@ CREATE TABLE IF NOT EXISTS findings (
   PRIMARY KEY(run_id,defect_id)
 ) STRICT;
 
+CREATE VIEW IF NOT EXISTS verifier_conflicts AS
+  SELECT run_id, defect_id FROM checks JOIN passes USING(run_id,pass_id)
+  WHERE role IN ('verifier','correction')
+  GROUP BY run_id, defect_id
+  HAVING count(*) FILTER (WHERE verdict='confirmed') > 0
+     AND count(*) FILTER (WHERE verdict='rejected') > 0;
+
+CREATE TABLE IF NOT EXISTS verdict_resolutions (
+  run_id TEXT, defect_id TEXT, verdict TEXT NOT NULL CHECK(verdict IN ('confirmed','rejected')),
+  reason TEXT NOT NULL, evidence TEXT NOT NULL, resolved_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(run_id,defect_id),
+  FOREIGN KEY(run_id,defect_id) REFERENCES findings
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS questions (
   run_id TEXT REFERENCES runs, question_id TEXT, defect_id TEXT, category TEXT NOT NULL,
   kind TEXT NOT NULL CHECK(kind IN ('user_input','product_decision','production_decision')),

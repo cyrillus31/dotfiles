@@ -127,6 +127,80 @@ test('deployment risks stay assigned or recorded as gaps when no turns remain', 
   assert.deepEqual(review.uncovered_areas, uncovered_areas)
 })
 
+function splitVerdicts(t) {
+  const review = fixture(t)
+  const { call, start, record } = review
+  const { run_id: id } = start('mr:split', { level: 'high', mode: 'standard' })
+  const { dispatch } = call('plan', id, { assignments: ['limits', 'callers', 'state', 'refunds'] })
+  record(id, ...dispatch.map(({ pass_id }) => result(pass_id, pass_id)), { ...candidate, pass_id: 'initial-1' })
+  call('reflect', id)
+  call('next', id, { gaps: [] })
+  record(id, result('verify-1', 'first'), result('verify-2', 'second'),
+    { ...check, pass_id: 'verify-1' },
+    { ...check, pass_id: 'verify-2', verdict: 'rejected', evidence: 'Default limit prevented discount' })
+  call('next', id, {})
+  return { ...review, id }
+}
+
+test('split verifier verdicts require a coordinator resolution with evidence before completion', (t) => {
+  const { id, record, finish, dump } = splitVerdicts(t)
+  record(id, finding)
+  const complete = () => finish(id, { uncovered_areas: [] })
+  assert.throws(complete, /Unresolved verifier conflict.*d1/)
+  assert.equal(dump(id).status, 'running')
+  const resolution = {
+    table: 'verdict_resolutions', defect_id: 'd1', verdict: 'confirmed',
+    reason: 'The rejecting verifier tested the default limit instead of an explicit zero.',
+    evidence: 'With a zero limit on a 1000 cent order, base charged 1000 and head charged 750.',
+  }
+  assert.throws(() => record(id, { ...resolution, evidence: '  ' }), /evidence/)
+  assert.throws(() => record(id, { ...resolution, reason: null }), /reason/)
+  assert.throws(() => record(id, { ...resolution, verdict: 'rejected' }), /match/)
+  assert.throws(complete, /Unresolved verifier conflict/)
+  record(id, resolution)
+  assert.throws(() => record(id, { ...check, pass_id: 'verify-1', method: 'late' }), /before resolving/)
+  assert.equal(complete().status, 'complete')
+  const review = dump(id)
+  assert.equal(review.verdict_resolutions[0].evidence, resolution.evidence)
+  assert.equal(review.verdict_resolutions[0].reason, resolution.reason)
+  assert.equal(review.checks.length, 2)
+  assert.throws(() => record(id, resolution), /frozen/)
+})
+
+test('unresolved verifier disagreement can finish as partial with both checks preserved', (t) => {
+  const { id, record, finish, dump } = splitVerdicts(t)
+  record(id, { ...finding, verdict: 'unknown', reported: false })
+  assert.throws(() => finish(id, { uncovered_areas: [] }), /Unresolved verifier conflict/)
+  const gaps = 'd1: cannot establish which limit applied'
+  finish(id, { status: 'partial', gaps, uncovered_areas: [] })
+  const review = dump(id)
+  assert.equal(review.status, 'partial')
+  assert.equal(review.gaps, gaps)
+  assert.deepEqual(review.verdict_resolutions, [])
+  assert.equal(review.checks.length, 2)
+})
+
+test('a correction can dispute a verifier and each disputed defect needs its own resolution', (t) => {
+  const { start, record, finish } = fixture(t)
+  const { run_id: id } = start('mr:limits', { level: 'medium' })
+  record(id, ...turns, pass('second', 'finder'), result('second', 'reader2'),
+    pass('extra', 'correction'), result('extra', 'independent'))
+  for (const defect_id of ['lower', 'upper']) {
+    record(id, { ...candidate, candidate_id: defect_id, defect_id }, { ...check, defect_id },
+      { ...check, defect_id, pass_id: 'extra', verdict: 'rejected', evidence: 'Guard enforced before write' },
+      { ...finding, defect_id, verdict: 'rejected', reported: false })
+  }
+  const resolve = (defect_id) => record(id, {
+    table: 'verdict_resolutions', defect_id, verdict: 'rejected',
+    reason: 'The first check bypassed the caller guard.',
+    evidence: `The public entry point rejected the input beyond the ${defect_id} bound before writing.`,
+  })
+  resolve('lower')
+  assert.throws(() => finish(id), /Unresolved verifier conflict.*upper/)
+  resolve('upper')
+  assert.equal(finish(id).status, 'complete')
+})
+
 test('component overlap outranks recency and one spare turn checks one claim', (t) => {
   const { start, call, record, finish, dump } = fixture(t)
   for (const path of ['maps/reader.py', 'maps/writer.py', 'cart/reader.py']) {

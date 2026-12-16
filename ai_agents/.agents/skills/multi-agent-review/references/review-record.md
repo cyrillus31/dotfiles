@@ -99,6 +99,24 @@ Example rows for separate `record` calls, first during review and then after a d
 [{"table":"resolutions","question_id":"q1","answer":"Start at 5 percent","source":"release owner, decision 17"}]
 ```
 
+### Resolve conflicting verdicts
+
+The recorder checks each `run_id` and `defect_id` separately. A conflict exists when `verifier` or `correction` checks include both `confirmed` and `rejected`. An `unknown` check alone does not contradict a verdict.
+
+1. Keep all checks. Compare the inputs, revisions and settings behind the opposing verdicts. Test the disputed condition within the budget.
+2. If the evidence settles the conflict, record the finding first. The coordinator then adds one `verdict_resolutions` row with the same verdict. Explain why the contrary check does not apply and give reproducible evidence. Finish recording checks for that defect before adding this row.
+3. If the evidence is insufficient, leave the finding `unknown`. Put the defect ID and missing evidence in `gaps` and finish with `status=partial`. A failed attempt to finish as `complete` leaves the run open for correction.
+
+For example, suppose one verifier tested a missing limit and another tested an explicit zero. After recording the confirmed finding `d1`, the coordinator records the difference.
+
+```sh
+node scripts/review.mjs record "$RUN_ID" <<'JSON'
+[{"table":"verdict_resolutions","defect_id":"d1","verdict":"confirmed","reason":"The rejecting verifier omitted the limit. The requirement applies to an explicit zero.","evidence":"With the limit set to zero, the same input produced 1000 on base and 750 on head. With the limit omitted, both produced 1000."}]
+JSON
+```
+
+`export` includes the checks and the resolution. Answers to product questions go in `resolutions` and cannot settle verifier conflicts.
+
 ## 3. Finish and inspect
 
 ```sh
@@ -110,7 +128,7 @@ node scripts/review.mjs export "$RUN_ID"
 node scripts/review.mjs stats 'shop/checkout'
 ```
 
-At finish, supply `uncovered_areas` as a list of material gaps such as `["upgrade.old_maps","search.republish"]`. Use `[]` when all planned risks have evidence. Use `partial` or `failed` with `gaps` when checks remain open or fail. Set `stale` to true if revisions changed and null if unknown. A stopped coordinator can leave a running record. Check it with `export` before retrying a write. Each batch commits entirely or rolls back. If the original review cannot resume, finish it with its actual gaps.
+At finish, supply `uncovered_areas` as a list of material gaps such as `["rollback after new writes","effective production settings"]`. Use `[]` when all planned risks have evidence. Use `partial` or `failed` with `gaps` when checks remain open or fail. Set `stale` to true if revisions changed and null if unknown. A stopped coordinator can leave a running record. Check it with `export` before retrying a write. Each batch commits entirely or rolls back. If the original review cannot resume, finish it with its actual gaps.
 
 After finish, `reflect` returns the updated project checklist. The `learning` section of `stats` counts examples considered and applied per run. The `workflow` in `export` contains their source references. All commands return JSON. The [SQLite schema](../scripts/schema.sql) defines every field and link. Join by `run_id` plus `pass_id`, `defect_id`, or `question_id` within a round. Count unique defects from `findings`. Counting candidate or check rows instead inflates the total. In statistics, an empty comparisons array means unmeasured.
 

@@ -40,9 +40,12 @@
 | Prefer the same file, then directory, then repository in [history.py](../scripts/history.py). Hide history during blind tests. | A nearby past failure can suggest a check. It cannot confirm a current defect. | Compare standard reviews with and without those hints on unseen cases. Blind replay alone cannot measure this feature. |
 | Review only. Keep product decisions open and separate optional work. | The author controls scope and changes. | Require explicit team authorization before changing the review boundary. |
 | Assign relevant deployment risks within the existing budget. | A change can work on a fully upgraded system and fail during rollout. | Check whether later reviews still find defects in deployment steps that nobody checked. |
+| Require a documented resolution for opposing verifier verdicts. | A final verdict alone cannot explain which test conditions caused the disagreement. | Compare the recorded reasons and evidence with later independent decisions on disputed findings. |
 | At least three paired trials and a conservative [regression rule](benchmark.md). | Catch obvious losses while the case set is small. | Revisit thresholds after measuring variation between repeated runs of the same version. |
 
 ## Release history
+
+**0.3.0** — The recorder blocks completion when opposing verifier verdicts lack a coordinator decision, reason or supporting evidence. Unresolved reviews remain partial. The export preserves both checks and the decision.
 
 **0.2.0** — Added a planning checklist for migration order, rollback, mixed versions and effective production settings. The coordinator assigns each material risk or records a coverage gap.
 

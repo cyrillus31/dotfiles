@@ -16,7 +16,7 @@ const all = (sql, ...args) => db.prepare(sql).all(...args)
 const one = (sql, ...args) => db.prepare(sql).get(...args)
 const run = (sql, ...args) => db.prepare(sql).run(...args)
 const input = () => JSON.parse(readFileSync(0, 'utf8'))
-const primary = ['passes', 'results', 'candidates', 'checks', 'findings', 'questions']
+const primary = ['passes', 'results', 'candidates', 'checks', 'findings', 'verdict_resolutions', 'questions']
 const later = ['resolutions', 'feedback', 'comparisons', 'misses']
 const categories = [
   'contract',
@@ -173,9 +173,20 @@ function record(review, events) {
       requireValue(row.role === 'coordinator', 'Reserve workers through workflow.py')
     if (workflow && table === 'findings')
       requireValue(workflow.phase === 'decide', 'Finish scheduled verification first')
-    if (workflow && table === 'checks') {
-      const target = one('SELECT defect_id FROM dedicated_checks WHERE run_id=? AND pass_id=?', id, row.pass_id)
-      requireValue(!target || target.defect_id === row.defect_id, 'Dedicated verifier received another claim')
+    if (table === 'checks') {
+      requireValue(!one('SELECT 1 FROM verdict_resolutions WHERE run_id=? AND defect_id=?', id, row.defect_id),
+        'Record all checks before resolving a verifier conflict')
+      if (workflow) {
+        const target = one('SELECT defect_id FROM dedicated_checks WHERE run_id=? AND pass_id=?', id, row.pass_id)
+        requireValue(!target || target.defect_id === row.defect_id, 'Dedicated verifier received another claim')
+      }
+    }
+    if (table === 'verdict_resolutions') {
+      requireValue(typeof row.reason === 'string' && row.reason.trim() &&
+        typeof row.evidence === 'string' && row.evidence.trim(), 'Supply a resolution reason and evidence')
+      requireValue(one(`SELECT 1 FROM verifier_conflicts JOIN findings USING(run_id,defect_id)
+        WHERE run_id=? AND defect_id=? AND verdict IN ('confirmed','rejected') AND verdict=?`,
+        id, row.defect_id, row.verdict), 'Resolution must match the final finding for a verifier conflict')
     }
     if (table === 'findings' && (!legacy || row.scope_status != null))
       requireValue(
@@ -287,6 +298,10 @@ function finish(review, row) {
     row.uncovered_areas = JSON.stringify([...new Set(areas)])
   }
   if (row.status === 'complete') {
+    const conflict = one(`SELECT defect_id FROM verifier_conflicts
+      LEFT JOIN verdict_resolutions USING(run_id,defect_id)
+      WHERE run_id=? AND verdict IS NULL LIMIT 1`, id)
+    requireValue(!conflict, `Unresolved verifier conflict for ${conflict?.defect_id}. Record a resolution or finish partial.`)
     if (workflow) {
       requireValue(workflow.phase === 'decide' && row.uncovered_areas === '[]',
         'Finish scheduled verification and report uncovered areas first')
