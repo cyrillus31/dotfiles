@@ -1,0 +1,5 @@
+{
+  "low":    {"finders": ["luna"], "verifiers": ["sol"], "turns": 2, "calls": 6, "words": 200},
+  "medium": {"finders": ["sol", "luna"], "verifiers": ["astra"], "turns": 4, "calls": 12, "words": 350},
+  "high":   {"finders": ["sol", "astra", "sol", "astra"], "verifiers": ["astra", "sol"], "turns": 8, "calls": 20, "words": 500}
+}

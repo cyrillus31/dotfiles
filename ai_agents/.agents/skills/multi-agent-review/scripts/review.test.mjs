@@ -11,8 +11,10 @@ function fixture(t) {
   const directory = mkdtempSync(join(tmpdir(), 'review-log-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   function call(command, id, payload) {
-    const script = fileURLToPath(new URL('review.mjs', import.meta.url))
-    const result = spawnSync(process.execPath, [script, command, ...(id ? [id] : [])], {
+    const schedule = ['plan', 'reflect', 'next'].includes(command)
+    const script = fileURLToPath(new URL(schedule ? 'workflow.py' : 'review.mjs', import.meta.url))
+    const executable = schedule ? 'python3' : process.execPath
+    const result = spawnSync(executable, [...(schedule ? ['-B'] : []), script, command, ...(id ? [id] : [])], {
       env: { ...process.env, XDG_DATA_HOME: directory },
       encoding: 'utf8',
       input: JSON.stringify(payload),
@@ -33,7 +35,7 @@ function fixture(t) {
   const finish = (id, opts = {}) =>
     call('finish', id, { status: 'complete', stale: false, coverage: 'cart', ...opts })
   const stats = (project = 'checkout') => call('stats', project)
-  return { start, record, finish, stats, dump: (id) => call('export', id), directory }
+  return { call, start, record, finish, stats, dump: (id) => call('export', id), directory }
 }
 
 const pass = (pass_id, role) => ({
@@ -76,6 +78,86 @@ const finding = {
   reported: true,
   pre_existing: false,
 }
+
+test('Python scheduler reserves four finders, at most two gaps and both verifiers', (t) => {
+  const { call, start, record, finish, dump } = fixture(t)
+  const { run_id: id } = start('mr:high', { level: 'high', mode: 'standard' })
+  const complete = (batch) => record(id, ...batch.dispatch.map(({ pass_id }) => result(pass_id, pass_id)))
+  const plan = { assignments: ['outcome', 'callers', 'recovery', 'end-to-end'], models: { sol: 's', astra: 'a' } }
+  assert.throws(() => record(id, turns[0]), /Reserve workers/)
+  const initial = call('plan', id, plan)
+  assert.deepEqual(initial.dispatch.map((job) => job.model), ['s', 'a', 's', 'a'])
+  assert.deepEqual(call('plan', id, plan).dispatch, [])
+  complete(initial)
+  assert.throws(() => call('next', id, { gaps: [] }), /phase/)
+  assert.equal(call('reflect', id).flexible_turns, 2)
+  const gap = call('next', id, { gaps: ['upgrade', 'legacy', 'cache'] })
+  assert.deepEqual(gap.dispatch.map((job) => job.assignment), ['upgrade', 'legacy'])
+  complete(gap)
+  record(id, { ...candidate, pass_id: 'gap-1' })
+  const verification = call('next', id, { gaps: [] })
+  assert.deepEqual(verification.dispatch.map((job) => job.role), ['verifier', 'verifier'])
+  complete(verification)
+  assert.throws(() => call('next', id, { corrections: ['retry'] }), /exhausted/)
+  assert.equal(call('next', id, {}).phase, 'decide')
+  record(id, { ...check, pass_id: 'verify-1' }, finding)
+  assert.throws(() => finish(id, { uncovered_areas: [] }), /Each verifier/)
+  record(id, { ...check, pass_id: 'verify-2' })
+  assert.equal(finish(id, { uncovered_areas: [] }).turns, 8)
+  assert.equal(call('reflect', id).project_lessons[0].kind, 'late')
+  assert.equal(dump(id).passes.length, 8)
+})
+
+test('only unused flexible turns can resolve disagreements and a failure stops dispatch', (t) => {
+  const { call, start, record, finish } = fixture(t)
+  const { run_id: id } = start('mr:medium', { level: 'medium', mode: 'standard' })
+  call('plan', id, { assignments: ['prices', 'compatibility'] })
+  record(id, result('initial-1', 'first'), result('initial-2', 'second'))
+  call('reflect', id)
+  call('next', id, { gaps: [] })
+  record(id, result('verify-1', 'verifier'))
+  assert.throws(() => call('next', id, { corrections: ['a', 'b'] }), /exhausted/)
+  const batch = call('next', id, { corrections: ['check rounding'] })
+  assert.equal(batch.remaining, 0)
+  record(id, { ...result('correction-1', 'last'), status: 'timeout' })
+  assert.equal(call('next', id, {}).phase, 'partial')
+  assert.throws(() => finish(id, { uncovered_areas: [] }), /scheduled verification/)
+  finish(id, { status: 'partial', gaps: 'timeout', uncovered_areas: ['rounding'] })
+})
+
+test('lessons are private, project-specific, deduplicated and corrected by feedback', (t) => {
+  const { call, start, record, finish, stats } = fixture(t)
+  for (const subject of ['mr:a', 'mr:a', 'mr:b', 'mr:wrong']) {
+    const { run_id: id } = start(subject)
+    record(id, ...turns, candidate, check, finding)
+    finish(id)
+    if (subject === 'mr:wrong')
+      record(id, { table: 'feedback', defect_id: 'd1', decision: 'rejected', source: 'owner' })
+    if (subject === 'mr:b') record(id,
+      { table: 'comparisons', later_review_id: 'peer', reviewer: 'reviewer', comparable: true, reason: 'same', miss_count: 1 },
+      { table: 'misses', later_review_id: 'peer', defect_id: 'm1', category: 'state',
+        severity: 'major', stage: 'report', evidence: 'lost draft' })
+  }
+  const gap = start('mr:partial')
+  finish(gap.run_id, { status: 'partial', gaps: 'no fixture', uncovered_areas: ['upgrade'] })
+  for (const [mode, project] of [['blind', 'checkout'], ['standard', 'other'], ['standard', 'checkout']]) {
+    const review = start('mr:next', { mode, project })
+    const id = review.run_id
+    assert.equal(review.focus, undefined)
+    const plan = call('plan', id, { assignments: ['check prices'] })
+    assert.ok(!JSON.stringify(plan).includes('lost draft'))
+    record(id, result('initial-1', 'reader'))
+    const hints = call('reflect', id).coordinator_only
+    if (mode === 'blind' || project === 'other') {
+      assert.deepEqual(hints, [])
+      continue
+    }
+    assert.deepEqual(hints.map((hint) => [hint.kind, hint.subjects]), [['miss', 1], ['finding', 2], ['gap', 1]])
+    const next = call('next', id, { gaps: [], used: [0] })
+    assert.ok(!JSON.stringify(next).includes('lost draft'))
+    assert.equal(stats().learning.find((row) => row.run_id === id).applied, 1)
+  }
+})
 
 test('a requested existing defect counts, optional improvements never drive focus', (t) => {
   const { start, record, finish, stats, dump } = fixture(t)

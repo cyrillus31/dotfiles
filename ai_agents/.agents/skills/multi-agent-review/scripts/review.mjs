@@ -32,7 +32,7 @@ const categories = [
   'observability',
   'other',
 ]
-const limits = { low: [1, 1, 2], medium: [2, 1, 4], high: [4, 2, 8] }
+const limits = JSON.parse(readFileSync(new URL('budgets.json', import.meta.url), 'utf8'))
 
 function requireValue(condition, message) {
   if (!condition) throw new Error(message)
@@ -87,7 +87,7 @@ function projectNotes(project) {
   }
 }
 
-function start(row) {
+function start({ mode, ...row }) {
   const { project, subject } = row
   const supplied = [
     'project',
@@ -119,12 +119,13 @@ function start(row) {
     project,
     subject,
   )
-  const hint = one(
+  const hint = mode === 'blind' ? null : one(
     'SELECT category,subjects FROM recurring WHERE project=? AND subjects>=2 ORDER BY subjects DESC,category LIMIT 1',
     project,
   )
   const revision = createHash('sha256')
-  for (const file of ['../SKILL.md', '../references/review-record.md', 'review.mjs', 'schema.sql'])
+  for (const file of ['../SKILL.md', '../references/review-record.md', 'review.mjs', 'schema.sql',
+    'budgets.json', 'workflow.py', 'history.py'])
     revision.update(readFileSync(new URL(file, import.meta.url)))
   const run_id = randomUUID()
   const focus = hint?.category ?? null
@@ -141,11 +142,15 @@ function start(row) {
     stale: null,
     finished_at: null,
   })
+  if (mode !== undefined) insert('workflow', { run_id, mode })
+  if (mode === 'blind') return { run_id, round, mode }
+  if (mode === 'standard') return { run_id, round, mode, ...projectNotes(project) }
   return { run_id, round, focus, focus_count, ...projectNotes(project) }
 }
 
 function record(review, events) {
   const legacy = review.schema === 'mr_review_v1'
+  const workflow = one('SELECT * FROM workflow WHERE run_id=?', id)
   requireValue(Array.isArray(events) && events.length, 'Supply a nonempty JSON array')
   for (const { table, ...row } of events) {
     requireValue(
@@ -159,6 +164,10 @@ function record(review, events) {
     if (table === 'feedback' || table === 'comparisons' || table === 'misses')
       requireValue(review.status !== 'running', 'Finish the independent review first')
     if (row.category !== undefined) requireValue(categories.includes(row.category), 'Unknown category')
+    if (workflow && table === 'passes')
+      requireValue(row.role === 'coordinator', 'Reserve workers through workflow.py')
+    if (workflow && table === 'findings')
+      requireValue(workflow.phase === 'decide', 'Finish scheduled verification first')
     if (table === 'findings' && (!legacy || row.scope_status != null))
       requireValue(
         ['in_scope', 'out_of_scope', 'needs_decision'].includes(row.scope_status),
@@ -227,7 +236,11 @@ function record(review, events) {
 function finish(review, row) {
   requireValue(review.status === 'running', 'Review already frozen')
   requireValue(['complete', 'partial', 'failed'].includes(row.status), 'Invalid final status')
-  const [finders, verifiers, maximum] = limits[review.level]
+  const budget = limits[review.level]
+  const finders = budget.finders.length
+  const verifiers = budget.verifiers.length
+  const maximum = budget.turns
+  const workflow = one('SELECT * FROM workflow WHERE run_id=?', id)
   const counts = one(
     `SELECT count(DISTINCT worker_id) FILTER(WHERE role='finder' AND status='complete'
       AND discovery_wave IS NOT 'gap') AS finders,
@@ -260,6 +273,17 @@ function finish(review, row) {
     row.uncovered_areas = JSON.stringify([...new Set(areas)])
   }
   if (row.status === 'complete') {
+    if (workflow) {
+      requireValue(workflow.phase === 'decide' && row.uncovered_areas === '[]',
+        'Finish scheduled verification and report uncovered areas first')
+      const unchecked = one(
+        `SELECT 1 FROM candidates c JOIN passes f USING(run_id,pass_id)
+         JOIN passes v ON v.run_id=c.run_id AND v.role='verifier'
+         WHERE c.run_id=? AND f.role='finder' AND NOT EXISTS (
+           SELECT 1 FROM checks k WHERE k.run_id=c.run_id AND k.defect_id=c.defect_id
+             AND k.pass_id=v.pass_id) LIMIT 1`, id)
+      requireValue(!unchecked, 'Each verifier must check every distinct finder claim')
+    }
     requireValue(row.stale === false || row.stale === 0, 'Check freshness first')
     requireValue(
       row.coverage && !row.gaps && (review.head_sha || review.local_diff_hash),
@@ -296,6 +320,9 @@ function finish(review, row) {
 function stats(project) {
   const query = (sql) => all(sql, project)
   return {
+    learning: query(`SELECT r.run_id,r.subject,r.round,w.mode,w.phase,
+      json_array_length(w.considered) AS considered,json_array_length(w.applied) AS applied
+      FROM workflow w JOIN runs r USING(run_id) WHERE r.project=? ORDER BY r.started_at,r.round`),
     runs: query(
       'SELECT level,status,stale,count(*) AS rounds FROM runs WHERE project=? GROUP BY level,status,stale',
     ),
@@ -367,6 +394,11 @@ function execute() {
   if (command === 'finish') return finish(review, input())
   requireValue(command === 'export', 'Unknown command')
   const output = { ...review }
+  const workflow = one('SELECT * FROM workflow WHERE run_id=?', id)
+  if (workflow) {
+    for (const key of ['models', 'considered', 'applied']) workflow[key] = JSON.parse(workflow[key])
+    output.workflow = workflow
+  }
   if (output.uncovered_areas != null) output.uncovered_areas = JSON.parse(output.uncovered_areas)
   for (const table of [...primary, ...later])
     output[table] = all('SELECT * FROM ' + table + ' WHERE run_id=?', id)

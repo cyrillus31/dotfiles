@@ -11,6 +11,13 @@ CREATE TABLE IF NOT EXISTS runs (
   UNIQUE(project,subject,round)
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS workflow (
+  run_id TEXT PRIMARY KEY REFERENCES runs,
+  mode TEXT NOT NULL CHECK(mode IN ('standard','blind')),
+  phase TEXT NOT NULL DEFAULT 'plan',
+  models TEXT, considered TEXT, applied TEXT
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS passes (
   run_id TEXT REFERENCES runs, pass_id TEXT, started_at TEXT DEFAULT CURRENT_TIMESTAMP,
   role TEXT NOT NULL CHECK(role IN ('coordinator','finder','verifier','correction')),
