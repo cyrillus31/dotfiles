@@ -236,6 +236,44 @@ test('only comparable reviews enter the miss rate, human feedback can invalidate
   assert.equal(stats().misses[0].stage, 'verification')
 })
 
+test('one round credits new gap discoveries once and waits for comparable evidence', (t) => {
+  const { start, record, finish, stats } = fixture(t)
+  const { run_id: id } = start('mr:coverage', { level: 'medium' })
+  record(id,
+    { ...turns[0], discovery_wave: 'initial' }, turns[1],
+    { ...pass('f2', 'finder'), discovery_wave: 'initial' }, result('f2', 'caller'),
+    { ...pass('g', 'finder'), discovery_wave: 'gap' }, result('g', 'upgrade'),
+    candidate, { ...candidate, pass_id: 'g', candidate_id: 'duplicate' },
+    { ...candidate, pass_id: 'g', candidate_id: 'c2', defect_id: 'd2' },
+    ...turns.slice(2), check, finding, { ...check, defect_id: 'd2' }, { ...finding, defect_id: 'd2' },
+  )
+  assert.equal(finish(id, { uncovered_areas: [] }).turns, 4)
+  const summary = () => stats().discovery[0]
+  const row = summary()
+  assert.deepEqual([row.initial_yield, row.gap_yield, row.valid_reported, row.known_recall], [1, 1, 2, null])
+  for (const later_review_id of ['peer1', 'peer2']) {
+    record(id,
+      { table: 'comparisons', later_review_id, reviewer: 'peer', comparable: true, reason: 'same snapshot', miss_count: 1 },
+      { table: 'misses', later_review_id, defect_id: 'd3', category: 'retry', severity: 'major',
+        stage: 'discovery', evidence: 'duplicate order' },
+    )
+  }
+  assert.equal(summary().known_recall, 2 / 3)
+  record(id, { table: 'feedback', defect_id: 'd2', decision: 'rejected', source: 'owner' })
+  assert.equal(summary().known_recall, 0.5)
+})
+
+test('a gap finder cannot replace an initial finder and uncovered risks remain visible', (t) => {
+  const { start, record, finish, stats } = fixture(t)
+  const { run_id: id } = start('mr:gap', { level: 'medium' })
+  record(id, ...turns, { ...pass('g', 'finder'), discovery_wave: 'gap' }, result('g', 'upgrade'))
+  assert.throws(() => finish(id), /Incomplete/)
+  const uncovered_areas = ['search.republish']
+  assert.throws(() => finish(id, { uncovered_areas }), /Uncovered areas/)
+  finish(id, { status: 'partial', gaps: 'search unavailable', uncovered_areas })
+  assert.deepEqual(stats().discovery[0].uncovered_areas, uncovered_areas)
+})
+
 test('medium and high require all roles and accept bounded corrections', (t) => {
   const { start, record, finish } = fixture(t)
   for (const [level, n, v, extra] of [
@@ -261,6 +299,8 @@ test('a review started before migration can finish without invented scope or con
   const db = new DatabaseSync(join(directory, 'multi-agent-review', 'reviews.sqlite3'))
   db.exec(`UPDATE runs SET schema='mr_review_v1';
     DROP VIEW recurring;
+    ALTER TABLE runs DROP COLUMN uncovered_areas;
+    ALTER TABLE passes DROP COLUMN discovery_wave;
     ALTER TABLE findings DROP COLUMN scope_status;
     ALTER TABLE passes DROP COLUMN context_mode;`)
   db.close()

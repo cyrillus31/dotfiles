@@ -164,6 +164,9 @@ function record(review, events) {
         ['in_scope', 'out_of_scope', 'needs_decision'].includes(row.scope_status),
         'Set scope_status for each finding',
       )
+    if (table === 'passes' && row.discovery_wave != null)
+      requireValue(row.role === 'finder' && ['initial', 'gap'].includes(row.discovery_wave),
+        'Only finders have an initial or gap discovery wave')
     if (table === 'passes' && row.context_mode != null) {
       requireValue(['elephant', 'goldfish'].includes(row.context_mode), 'Invalid context_mode')
       if (row.role === 'finder' && row.context_mode === 'goldfish')
@@ -226,7 +229,9 @@ function finish(review, row) {
   requireValue(['complete', 'partial', 'failed'].includes(row.status), 'Invalid final status')
   const [finders, verifiers, maximum] = limits[review.level]
   const counts = one(
-    `SELECT count(DISTINCT worker_id) FILTER(WHERE role='finder' AND status='complete') AS finders,
+    `SELECT count(DISTINCT worker_id) FILTER(WHERE role='finder' AND status='complete'
+      AND discovery_wave IS NOT 'gap') AS finders,
+    count(*) FILTER(WHERE discovery_wave='gap') AS gap_finders,
     count(DISTINCT worker_id) FILTER(WHERE role='verifier' AND status='complete') AS verifiers,
     count(DISTINCT worker_id) FILTER(WHERE role IN ('finder','verifier') AND status='complete') AS reviewers,
     count(*) FILTER(WHERE role<>'coordinator') AS turns,
@@ -247,6 +252,13 @@ function finish(review, row) {
     WHERE run_id=? AND blocking=1 AND answer IS NULL`,
     id,
   )
+  if (row.uncovered_areas != null) {
+    const areas = row.uncovered_areas
+    requireValue(Array.isArray(areas) && areas.every((a) => typeof a === 'string' && a.trim()),
+      'Supply an array of uncovered areas')
+    requireValue(!areas.length || row.status !== 'complete', 'Uncovered areas require partial or failed status')
+    row.uncovered_areas = JSON.stringify([...new Set(areas)])
+  }
   if (row.status === 'complete') {
     requireValue(row.stale === false || row.stale === 0, 'Check freshness first')
     requireValue(
@@ -257,7 +269,7 @@ function finish(review, row) {
       counts.finders >= finders &&
         (review.schema === 'mr_review_v1' || !counts.unverified_context) &&
         counts.verifiers >= verifiers &&
-        counts.reviewers >= finders + verifiers &&
+        counts.reviewers >= finders + verifiers + counts.gap_finders &&
         !counts.incomplete &&
         counts.turns <= maximum &&
         !unreviewed &&
@@ -265,7 +277,7 @@ function finish(review, row) {
       'Incomplete passes, budget overrun, unresolved claim or blocking decision',
     )
   } else requireValue(row.gaps, 'Describe the gap')
-  const allowed = ['status', 'stale', 'coverage', 'gaps', 'merged_tree', 'tested_sha', 'pipeline_id']
+  const allowed = ['status', 'stale', 'coverage', 'gaps', 'uncovered_areas', 'merged_tree', 'tested_sha', 'pipeline_id']
   const keys = fields('runs', row)
   requireValue(
     keys.every((k) => allowed.includes(k)),
@@ -298,6 +310,28 @@ function stats(project) {
         FROM findings f WHERE f.run_id=r.run_id) AS out_of_scope,
       (SELECT count(*) FROM passes p WHERE p.run_id=r.run_id AND focus_applied=1) AS focus_used
       FROM runs r WHERE project=? ORDER BY started_at,subject,round`),
+    discovery: query(`WITH found AS (
+      SELECT f.run_id,f.defect_id,
+        max(p.discovery_wave='initial') AS initial_hit, max(p.discovery_wave='gap') AS gap_hit
+      FROM findings f JOIN candidates USING(run_id,defect_id) JOIN passes p USING(run_id,pass_id)
+      LEFT JOIN feedback USING(run_id,defect_id)
+      WHERE f.scope_status='in_scope' AND f.reported=1 AND f.verdict='confirmed'
+        AND coalesce(decision,'confirmed')='confirmed'
+      GROUP BY f.run_id,f.defect_id
+    ), missed AS (
+      SELECT run_id,count(DISTINCT defect_id) AS n FROM comparisons
+      LEFT JOIN misses USING(run_id,later_review_id) WHERE comparable=1 GROUP BY run_id
+    )
+    SELECT r.run_id,r.subject,r.round,r.status,r.uncovered_areas,
+      count(f.defect_id) AS valid_reported,
+      count(*) FILTER(WHERE f.initial_hit=1) AS initial_yield,
+      count(*) FILTER(WHERE f.gap_hit=1 AND f.initial_hit=0) AS gap_yield,
+      m.n AS known_misses,
+      CASE WHEN r.status='complete' AND r.stale=0
+        THEN 1.0*count(f.defect_id)/nullif(count(f.defect_id)+m.n,0) END AS known_recall
+    FROM runs r LEFT JOIN found f USING(run_id) LEFT JOIN missed m USING(run_id)
+    WHERE r.project=? AND r.uncovered_areas IS NOT NULL GROUP BY r.run_id ORDER BY r.started_at,r.round`)
+      .map((r) => ({ ...r, uncovered_areas: JSON.parse(r.uncovered_areas) })),
     recurring: query(
       'SELECT category,subjects FROM recurring WHERE project=? ORDER BY subjects DESC,category',
     ),
@@ -333,6 +367,7 @@ function execute() {
   if (command === 'finish') return finish(review, input())
   requireValue(command === 'export', 'Unknown command')
   const output = { ...review }
+  if (output.uncovered_areas != null) output.uncovered_areas = JSON.parse(output.uncovered_areas)
   for (const table of [...primary, ...later])
     output[table] = all('SELECT * FROM ' + table + ' WHERE run_id=?', id)
   for (const r of output.results) r.input_tokens_by_call = JSON.parse(r.input_tokens_by_call)
@@ -342,7 +377,10 @@ function execute() {
 db.exec('BEGIN IMMEDIATE')
 try {
   // Preserve legacy verdicts without guessing whether the user authorized a fix.
-  for (const [table, field] of [['findings', 'scope_status'], ['passes', 'context_mode']]) {
+  for (const [table, field] of [
+    ['findings', 'scope_status'], ['passes', 'context_mode'],
+    ['runs', 'uncovered_areas'], ['passes', 'discovery_wave'],
+  ]) {
     const columns = all('PRAGMA table_info(' + table + ')')
     if (columns.length && !columns.some((column) => column.name === field)) {
       db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + field + ' TEXT')

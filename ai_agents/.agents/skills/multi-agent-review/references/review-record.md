@@ -32,13 +32,13 @@ The `focus` value is the most frequent eligible category in this project, or nul
 
 A pass is one worker turn. Give each pass a new ID. Follow-ups to the same worker keep the same worker ID. Use a stable local worker label if the runtime only identifies the worker by its handle. Record the coordinator separately when tracking its checks or usage. Do not include child totals in a coordinator row.
 
-Before dispatch, record one `passes` row per assignment. Batch independent assignments. Use roles `finder`, `verifier`, `correction`, or `coordinator`. A pass without a result stays visible after interruption.
+Before dispatch, record one `passes` row per assignment. Include the area and failure scenario in `assignment`. Batch independent assignments. Set `discovery_wave` to `initial` for the first finders and `gap` for each fresh finder checking an uncovered area. Both use role `finder`. Omit the wave for `verifier`, `correction` (a follow-up) and `coordinator`. Keep the same run ID. A pass without a result stays visible after interruption.
 
 Set `context_mode` to `elephant` only for the coordinator. Use `goldfish` for all finders, verifiers and correction turns. Use null for unknown isolation and mark coverage partial. Set `prior_findings_seen` separately. A fresh verifier sees current claims only. A finder sees no claims or history hints. Only the coordinator can record `focus_applied=true`, once per round, when checking a recurring scenario after discovery. The recorder checks declared modes. It cannot inspect a worker's chat.
 
 ```sh
 node scripts/review.mjs record "$RUN_ID" <<'JSON'
-[{"table":"passes","pass_id":"f1","role":"finder","context_mode":"goldfish","assignment":"Check coupon limits","harness":"Codex","requested_model":"example-finder","requested_effort":"low","focus_applied":false,"prior_findings_seen":false}]
+[{"table":"passes","pass_id":"f1","role":"finder","discovery_wave":"initial","context_mode":"goldfish","assignment":"Check checkout with zero and missing coupon limits","harness":"Codex","requested_model":"example-finder","requested_effort":"low","focus_applied":false,"prior_findings_seen":false}]
 JSON
 ```
 
@@ -78,19 +78,23 @@ Example rows for separate `record` calls, first during review and then after a d
 
 ```sh
 node scripts/review.mjs finish "$RUN_ID" <<'JSON'
-{"status":"complete","coverage":"Coupon boundaries and caller","stale":false}
+{"status":"complete","coverage":"Coupon boundaries and caller","uncovered_areas":[],"stale":false}
 JSON
 node scripts/review.mjs export "$RUN_ID"
 node scripts/review.mjs stats 'shop/checkout'
 ```
 
-Use `partial` or `failed` with `gaps` when checks remain open or fail. Set `stale` to true if revisions changed and null if unknown. A stopped coordinator can leave a running record. Check it with `export` before retrying a write. Each batch commits entirely or rolls back. If the original review cannot resume, finish it with its actual gaps.
+At finish, supply `uncovered_areas` as a list of material gaps such as `["upgrade.old_maps","search.republish"]`. Use `[]` when all planned risks have evidence. Use `partial` or `failed` with `gaps` when checks remain open or fail. Set `stale` to true if revisions changed and null if unknown. A stopped coordinator can leave a running record. Check it with `export` before retrying a write. Each batch commits entirely or rolls back. If the original review cannot resume, finish it with its actual gaps.
 
 Both read commands return JSON. The [SQLite schema](../scripts/schema.sql) defines every field and link. Join by `run_id` plus `pass_id`, `defect_id`, or `question_id` within a round. Count unique defects from `findings`. Counting candidate or check rows instead inflates the total. In statistics, an empty comparisons array means unmeasured.
 
 Round totals separate reported `out_of_scope` items from `confirmed` and `reported` in-scope findings. The original candidate count includes all observations. Only count missed defects within the original scope. Keep an optional recommendation out of the comparison even if someone later implements it.
 
 New rounds use `mr_review_v2`. Earlier rounds can finish without the new fields. Missing scope and context stay null. When a finding has no recorded scope, the round's optional count is unknown and that finding retains its original counting rules.
+
+The `discovery` section of `stats` includes rounds with a recorded coverage assessment. Count each reported, confirmed in-scope defect once. Exclude disputed or rejected feedback. `initial_yield` counts defects found by initial finders. `gap_yield` counts additional defects from fresh gap checks. A verifier-only discovery contributes to `valid_reported` alone.
+
+For first-review recall, use the first run on the exact snapshot and scope, including both discovery waves. Its `known_recall` is `valid_reported / (valid_reported + known_misses)`. Reuse the same defect ID for a repeated miss across comparisons. The ratio stays null without a comparable review, for incomplete or stale runs, or when no defects are known. Never infer 100% from silence.
 
 ## 4. Add later evidence
 
