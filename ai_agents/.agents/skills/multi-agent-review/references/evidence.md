@@ -41,10 +41,13 @@
 | Review only. Keep product decisions open and separate optional work. | The author controls scope and changes. | Require explicit team authorization before changing the review boundary. |
 | Assign relevant deployment risks within the existing budget. | A change can work on a fully upgraded system and fail during rollout. | Check whether later reviews still find defects in deployment steps that nobody checked. |
 | Require a documented resolution for opposing verifier verdicts. | A final verdict alone cannot explain which test conditions caused the disagreement. | Compare the recorded reasons and evidence with later independent decisions on disputed findings. |
+| Limit core instructions to 1,000 `o200k_base` tokens. Generate prompts in [briefs.py](../scripts/briefs.py). | The coordinator needs the current decision. Each worker needs its own scope, evidence and task. The limit is a local design choice. | Check prompt sizes, missed defects and false alarms with targeted checks enabled and disabled on the same revisions. |
 | Pin a [feature configuration](../features.yaml) at the start of each review. | Changing several rules at once makes it hard to identify which rule helped. | Compare one switch at a time, then test combinations on the same cases. |
 | At least three paired trials and a conservative [regression rule](benchmark.md). | Catch obvious losses while the case set is small. | Revisit thresholds after measuring variation between repeated runs of the same version. |
 
 ## Release history
+
+**0.5.0** — The [Python scheduler](../scripts/workflow.py) records worker batches, advances the review and returns scoped prompts. Finders receive only selected checks. The coordinator can request a single prior lesson, note path or help section. [Prompt measurements](benchmark.md#measure-the-context-budget) separate generated instructions from observed input. Budget levels are unchanged.
 
 **0.4.0** — Added default-on switches for review planning, worker selection, history, verification and reporting. Each run records its settings and worker budget. The [benchmark](benchmark.md#compare-feature-combinations) can compare two configurations of the same revision and report time, cost and review quality.
 

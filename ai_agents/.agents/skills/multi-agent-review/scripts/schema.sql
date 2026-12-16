@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS passes (
   PRIMARY KEY(run_id,pass_id)
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS brief_metrics (
+  run_id TEXT, pass_id TEXT, instruction_tokens INTEGER, brief_tokens INTEGER, brief_bytes INTEGER NOT NULL,
+  PRIMARY KEY(run_id,pass_id), FOREIGN KEY(run_id,pass_id) REFERENCES passes
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS review_paths (
   run_id TEXT REFERENCES runs, path TEXT NOT NULL, PRIMARY KEY(run_id,path)
 ) STRICT;

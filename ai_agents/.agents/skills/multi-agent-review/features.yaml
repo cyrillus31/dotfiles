@@ -31,3 +31,7 @@ dedicated_checks: true         # Use spare turns to validate one claim at a time
 corrections: true              # Allow a separate check without a claim ID.
 verdict_resolutions: true      # Require a separate evidence record for conflicting verdicts.
 out_of_scope_suggestions: true # Report optional improvements separately.
+
+# Context
+targeted_checks: true          # Include only assigned checks in each finder brief.
+deferred_history: true         # Show lesson labels first. Fetch selected evidence on demand.

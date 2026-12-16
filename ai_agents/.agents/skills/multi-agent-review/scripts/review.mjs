@@ -134,7 +134,7 @@ function start({ mode, ...row }) {
   requireValue(skill_version, 'Expected metadata.version in SKILL.md')
   revision.update(instructions)
   for (const file of ['../references/review-record.md', 'review.mjs', 'schema.sql',
-    'budgets.json', 'workflow.py', 'history.py', '../features.yaml', 'features.py'])
+    'budgets.json', 'workflow.py', 'history.py', '../features.yaml', 'features.py', 'briefs.py'])
     revision.update(readFileSync(new URL(file, import.meta.url)))
   const run_id = randomUUID()
   const focus = hint?.category ?? null
@@ -420,9 +420,12 @@ function stats(project) {
       WHERE project=? GROUP BY kind,category,blocking`),
     passes: query(`SELECT level,role,context_mode,actual_model,actual_effort,results.status,count(*) AS turns,
       count(total_input_tokens) AS measured_inputs,avg(total_input_tokens) AS mean_input_tokens,
+      avg(instruction_tokens) AS mean_instruction_tokens,avg(brief_tokens) AS mean_brief_tokens,
+      avg(brief_bytes) AS mean_brief_bytes,
       avg(peak_input_tokens) AS mean_peak_tokens,avg(output_tokens) AS mean_output_tokens,
       avg(duration_seconds) AS mean_seconds,avg(cost_usd) AS mean_cost_usd
       FROM passes JOIN runs USING(run_id) LEFT JOIN results USING(run_id,pass_id)
+      LEFT JOIN brief_metrics USING(run_id,pass_id)
       WHERE project=? GROUP BY level,role,context_mode,actual_model,actual_effort,results.status`),
     comparisons: query(`SELECT level,reviewer,model,count(*) AS compared,sum(miss_count>0) AS with_misses,
       sum(miss_count) AS misses,avg(miss_count>0) AS fraction_with_misses
@@ -441,10 +444,19 @@ function execute() {
   requireValue(review, 'Unknown run_id')
   review.features = JSON.parse(review.features)
   review.worker_budget = JSON.parse(review.worker_budget)
+  if (command === 'notes') {
+    const workflow = one('SELECT mode FROM workflow WHERE run_id=?', id)
+    requireValue(workflow?.mode === 'standard' && review.features?.project_notes, 'Notes unavailable')
+    const { label } = input()
+    const notes = projectNotes(review.project).notes ?? {}
+    requireValue(typeof label === 'string' && Object.hasOwn(notes, label), 'Unknown note label')
+    return { label, path: notes[label] }
+  }
   if (command === 'record') return record(review, input())
   if (command === 'finish') return finish(review, input())
   requireValue(command === 'export', 'Unknown command')
   const output = { ...review }
+  output.brief_metrics = all('SELECT * FROM brief_metrics WHERE run_id=? ORDER BY pass_id', id)
   const workflow = one('SELECT * FROM workflow WHERE run_id=?', id)
   if (workflow) {
     for (const key of ['models', 'considered', 'applied']) workflow[key] = JSON.parse(workflow[key])

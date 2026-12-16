@@ -3,10 +3,13 @@
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 from contextlib import closing
 from pathlib import Path, PurePosixPath
 
+import briefs
+from features import CHECKS
 from history import lessons
 
 
@@ -39,6 +42,20 @@ def schedule(db, command, run_id, request):
     if not flags.get("component_history", True):
         paths = []
     history = flags.get("project_history", True)
+    if command == "lookup":
+        require(
+            review["mode"] == "standard" and history and review["considered"],
+            "History unavailable",
+        )
+        index = request.get("index")
+        sources = json.loads(review["considered"])
+        require(
+            type(index) is int and 0 <= index < len(sources), "Unknown lesson index"
+        )
+        for hint in lessons(db, review["project"], run_id, paths):
+            if [hint["run_id"], hint["kind"], hint["source"]] == sources[index]:
+                return {"coordinator_only": hint}
+        raise ValueError("Lesson no longer eligible")
     if review["status"] != "running":
         require(command == "reflect", "Review already frozen")
         return {
@@ -70,6 +87,32 @@ def schedule(db, command, run_id, request):
     )
     available = budget["turns"] - len(workers)
     spare = available - len(budget["verifiers"])
+    automatic = command == "advance"
+    if automatic:
+        if (
+            phase == "verify"
+            and available
+            and (flags.get("dedicated_checks", True) or flags.get("corrections", True))
+        ):
+            options = [
+                key
+                for key, flag in (
+                    ("priority", "dedicated_checks"),
+                    ("corrections", "corrections"),
+                )
+                if flags.get(flag, True)
+            ]
+            return {
+                "phase": phase,
+                "remaining": available,
+                "next_options": options,
+                "dispatch": [],
+            }
+        require(
+            phase in {"initial", "gap", "verify", "correction"},
+            "No worker wave to advance",
+        )
+        command = "reflect" if phase == "initial" else "next"
 
     if command == "reflect":
         require(phase == "initial", "Reflect once after initial discovery")
@@ -83,6 +126,15 @@ def schedule(db, command, run_id, request):
             "UPDATE workflow SET phase='coverage', considered=? WHERE run_id=?",
             (json.dumps(sources), run_id),
         )
+        if automatic and flags.get("deferred_history", True):
+            hints = [
+                {
+                    "kind": hint["kind"],
+                    "match": hint["match"],
+                    **({"category": hint["category"]} if hint["kind"] != "gap" else {}),
+                }
+                for hint in hints
+            ]
         return {
             "phase": "coverage",
             "flexible_turns": spare,
@@ -182,7 +234,7 @@ def schedule(db, command, run_id, request):
             require(assignments, "No flexible turn or no disagreement specified")
         else:
             require(phase != "correction", "Only one correction wave is allowed")
-            gaps = scenarios(request.get("gaps"))
+            gaps = scenarios(request.get("gaps", []))
             if (
                 phase == "coverage"
                 and gaps
@@ -201,6 +253,14 @@ def schedule(db, command, run_id, request):
                 ][: len(budget["verifiers"])]
 
     require(len(assignments) <= available, "Review budget exhausted")
+    selected = request.get("checks", {})
+    require(isinstance(selected, dict), "Map finder pass IDs to check names")
+    allowed = (
+        {f"{phase}-{index + 1}" for index in range(len(assignments))}
+        if role == "finder"
+        else set()
+    )
+    require(selected.keys() <= allowed, "Select checks for dispatched finders only")
     dispatch = []
     families = budget["finders" if role == "finder" else "verifiers"]
     for index, assignment in enumerate(assignments):
@@ -246,6 +306,10 @@ def schedule(db, command, run_id, request):
                 "fork_turns": "none",
             }
         )
+        checks = scenarios(selected.get(pass_id, []))
+        require(set(checks) <= CHECKS.keys(), "Unknown planning check")
+        job = dispatch[-1]
+        job["prompt"] = briefs.build(db, review, job, budget, flags, checks)
     db.execute("UPDATE workflow SET phase=? WHERE run_id=?", (phase, run_id))
     return {
         "phase": phase,
@@ -257,9 +321,101 @@ def schedule(db, command, run_id, request):
     }
 
 
-def main():
-    command, run_id = sys.argv[1:]
-    request = {} if command == "reflect" else json.load(sys.stdin)
+def recorder(command, run_id, payload):
+    args = ["node", str(Path(__file__).with_name("review.mjs")), command]
+    if run_id:
+        args.append(run_id)
+    result = subprocess.run(
+        args, input=json.dumps(payload), text=True, capture_output=True, check=False
+    )
+    require(result.returncode == 0, result.stderr.strip())
+    return json.loads(result.stdout)
+
+
+def worker_events(workers):
+    require(isinstance(workers, list) and workers, "Submit a list of worker results")
+    events = []
+    for worker in workers:
+        require(
+            isinstance(worker, dict) and worker.get("pass_id") and worker.get("status"),
+            "Supply pass_id and status",
+        )
+        result = worker.copy()
+        candidates = result.pop("candidates", [])
+        checks = result.pop("checks", [])
+        events.append({**result, "table": "results"})
+        for table, rows in (("candidates", candidates), ("checks", checks)):
+            require(isinstance(rows, list), f"Supply a list of {table}")
+            for index, row in enumerate(rows, 1):
+                require(isinstance(row, dict), "Supply an object per claim or check")
+                event = {**row, "pass_id": worker["pass_id"], "table": table}
+                if table == "candidates":
+                    event["candidate_id"] = f"{worker['pass_id']}-{index}"
+                events.append(event)
+    return events
+
+
+def guide(section):
+    if section in CHECKS:
+        return CHECKS[section]
+    source = (
+        Path(__file__).resolve().parents[1] / "references/review-record.md"
+    ).read_text()
+    headings = {
+        "start": "1. Start",
+        "plan": "Initial discovery",
+        "coverage": "Coverage and reflection",
+        "decide": "Verify and decide",
+        "conflict": "Resolve conflicting",
+        "finish": "3. Finish",
+        "feedback": "4. Add",
+        "stats": "Review statistics",
+        "settings": "Run settings",
+        "fields": "Finding fields",
+        "questions": "Open questions",
+        "metrics": "Context measurements",
+        "notes": "Private project references",
+    }
+    require(section in headings, f"Choose from {', '.join(headings)}")
+    lines = source.splitlines()
+    start = next(
+        index
+        for index, line in enumerate(lines)
+        if line.startswith("#") and line.lstrip("# ").startswith(headings[section])
+    )
+    end = next(
+        (
+            index
+            for index in range(start + 1, len(lines))
+            if lines[index].startswith("##")
+        ),
+        len(lines),
+    )
+    return "\n".join(lines[start:end])
+
+
+def run(command, run_id, request):
+    if command == "start":
+        require(isinstance(request, dict), "Supply start fields")
+        require(
+            request.get("mode", "standard") in {"standard", "blind"},
+            "Expected standard or blind mode",
+        )
+        info = recorder(
+            "start", None, {"mode": "standard", "level": "medium", **request}
+        )
+        flags = info.pop("features")
+        info["disabled"] = [name for name, value in flags.items() if not value]
+        info["planning_checks"] = [key for key in CHECKS if flags[key]]
+        if "notes" in info:
+            info["notes"] = list(info["notes"])
+        return info
+    require(run_id, "Supply a run ID")
+    if command in {"record", "finish", "notes", "export", "stats"}:
+        return recorder(command, run_id, request)
+    if command == "submit":
+        recorder("record", run_id, worker_events(request))
+        command, request = "advance", {}
     require(isinstance(request, dict), "Supply a JSON object")
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
     path = data / "multi-agent-review/reviews.sqlite3"
@@ -269,7 +425,29 @@ def main():
         with db:
             db.execute("BEGIN IMMEDIATE")
             response = schedule(db, command, run_id, request)
-    print(json.dumps(response, ensure_ascii=False))
+            if response.get("phase") == "decide":
+                response["conflicts"] = [
+                    row[0]
+                    for row in db.execute(
+                        "SELECT defect_id FROM verifier_conflicts WHERE run_id=? ORDER BY defect_id",
+                        (run_id,),
+                    )
+                ]
+            return response
+
+
+def main():
+    command, *args = sys.argv[1:]
+    run_id = args[0] if args else None
+    if command == "guide":
+        print(guide(run_id))
+        return
+    request = (
+        {}
+        if command in {"reflect", "advance", "export", "stats"}
+        else json.load(sys.stdin)
+    )
+    print(json.dumps(run(command, run_id, request), ensure_ascii=False))
 
 
 if __name__ == "__main__":

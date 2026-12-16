@@ -97,6 +97,8 @@ def copy_skill(commit, target):
     if (target / "features.yaml").exists():
         for name in ("features.yaml", "scripts/features.py"):
             digest.update((target / name).read_bytes())
+    if (target / "scripts/briefs.py").exists():
+        digest.update((target / "scripts/briefs.py").read_bytes())
     return digest.hexdigest()
 
 
@@ -118,6 +120,7 @@ def blind_features(flags, level):
         "recurring_focus",
         "project_history",
         "component_history",
+        "deferred_history",
     }
     if level != "high" or "independent_verification" not in active:
         active.discard("second_verifier")
@@ -165,6 +168,19 @@ def report(database, case, level):
                WHERE run_id=? AND role<>'coordinator' ORDER BY pass_id""",
             (review["run_id"],),
         ).fetchall()
+        workers = [dict(row) for row in workers]
+        if db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='brief_metrics'"
+        ).fetchone():
+            metrics = {
+                row["pass_id"]: dict(row)
+                for row in db.execute(
+                    "SELECT pass_id,instruction_tokens,brief_tokens,brief_bytes FROM brief_metrics WHERE run_id=?",
+                    (review["run_id"],),
+                )
+            }
+            for worker in workers:
+                worker.update(metrics.get(worker["pass_id"], {}))
         costs = db.execute(
             """SELECT CASE WHEN count(*)=count(cost_usd) THEN sum(cost_usd) END
             FROM results JOIN passes USING(run_id,pass_id)
@@ -176,7 +192,7 @@ def report(database, case, level):
             "features": json.loads(dict(review).get("features") or "null"),
             "rules": review["rules_revision"],
             "worker_usd": costs,
-            "workers": [dict(row) for row in workers],
+            "workers": workers,
             "findings": [dict(row) for row in findings],
         }
 
@@ -342,6 +358,9 @@ def compare(cases, trials):
             "unjudged": totals["unjudged"],
             "false_alarms": totals["false_alarms"],
             "worker_usd": None if totals["missing_costs"] else totals["worker_usd"],
+            "worker_usd_per_matched_defect": totals["worker_usd"] / hits
+            if hits and not totals["missing_costs"] and not totals["unjudged"]
+            else None,
             "seconds": None if totals["missing_time"] else round(totals["seconds"], 2),
         }
     for key, hits in counts["baseline"].items():

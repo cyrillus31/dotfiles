@@ -32,6 +32,8 @@ SWITCHES = set(CHECKS) | {
     "corrections",
     "verdict_resolutions",
     "out_of_scope_suggestions",
+    "targeted_checks",
+    "deferred_history",
 }
 
 

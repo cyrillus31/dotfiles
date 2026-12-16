@@ -30,6 +30,13 @@ def paired(before, after):
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_worker_cost_counts_each_matched_defect_once(self):
+        trial = paired([HIT], [HIT, HIT])
+        trial["checkout"]["candidate"]["worker_usd"] = 0.25
+        summary = benchmark.compare(CASES, [trial] * 3)["metrics"]
+        self.assertEqual(summary["candidate"]["worker_usd_per_matched_defect"], 0.25)
+        self.assertIsNone(summary["baseline"]["worker_usd_per_matched_defect"])
+
     def test_profiles_isolate_changes_and_ignore_disabled_paths_in_blind_mode(self):
         defaults = (benchmark.SKILL / "features.yaml").read_text()
         baseline = features.settings(defaults)

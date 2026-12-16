@@ -9,9 +9,20 @@ From the skill directory in a Git checkout, use Python 3.10 or later with SQLite
 ```sh
 node --test scripts/review.test.mjs
 python3 -B scripts/test_benchmark.py
+python3 -B scripts/test_workflow.py
 ```
 
 The checkout example has a minimum of 1,000 cents. A subtotal of 1,000 must qualify. The changed code tests `subtotal > minimum`, so it rejects the order. The scorer accepts two different descriptions of the equality failure. It flags a simulated version that repeatedly misses it. These tests make no model calls.
+
+### Measure the context budget
+
+Use a local Python environment with `tiktoken` and a cached `o200k_base` vocabulary to enforce the 1,000-token limit on the full UTF-8 text of SKILL.md. Run the following command from the skill directory. Without a local tokenizer, tests still check the byte ceiling and prompt isolation. Token counts then remain unknown.
+
+```sh
+(cd scripts && python3 -B -c 'from pathlib import Path; import briefs; print(briefs.token_count(Path("../SKILL.md").read_text()))')
+```
+
+For a controlled comparison set `targeted_checks: false` on one side. That side gives every finder all enabled checks. The default sends only assigned checks. Compare `workers[].brief_tokens`, `instruction_tokens` and `peak_input_tokens` alongside detection and cost. These count different inputs. See `python3 -B scripts/workflow.py guide metrics`. Compare `deferred_history` on standard runs with the same prior records. Blind runs cannot test private history.
 
 ## 2. Prepare a private case set
 
@@ -46,7 +57,7 @@ python3 -B scripts/benchmark.py "$cases" --baseline 8b9907c --candidate HEAD
 
 ## Compare feature combinations
 
-The [feature list](../features.yaml) documents every switch. All 23 switches default to `true`. For normal reviews, put only the changes in `$XDG_DATA_HOME/multi-agent-review/var/features.yaml`. The default path is `~/.local/share/multi-agent-review/var/features.yaml`. Remove an override to restore its default. Use a flat YAML mapping with unique names and lowercase booleans. Comments and blank lines are allowed. The recorder rejects unknown names and invalid values at startup.
+The [feature list](../features.yaml) documents every switch. All switches default to `true`. For normal reviews, put only the changes in `$XDG_DATA_HOME/multi-agent-review/var/features.yaml`. The default path is `~/.local/share/multi-agent-review/var/features.yaml`. Remove an override to restore its default. Use a flat YAML mapping with unique names and lowercase booleans. Comments and blank lines are allowed. The recorder rejects unknown names and invalid values at startup.
 
 For example, this private file disables two planning checks.
 
@@ -98,6 +109,7 @@ python3 -B scripts/benchmark.py "$cases" --score "$results"
 | `recall` | Known defects found divided by known defects presented. Unknown bugs are outside the denominator. |
 | `precision` | Distinct matches divided by distinct matches plus confirmed false alarms. Missing when unresolved or no findings. |
 | `worker_usd` | Sum of reported worker costs, excluding the coordinator. Missing if any worker cost is unknown. |
+| `worker_usd_per_matched_defect` | Measured worker cost divided by distinct reference matches per report, summed across trials. Missing for unknown costs, unresolved judgments or zero matches. |
 | `seconds` | Total elapsed review time per side across all cases and trials. |
 | `lost_cases` | Defects the baseline found in more than half its trials and the candidate missed every time. |
 
