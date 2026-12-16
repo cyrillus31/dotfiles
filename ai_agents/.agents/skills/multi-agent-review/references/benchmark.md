@@ -44,6 +44,31 @@ cases="${XDG_DATA_HOME:-$HOME/.local/share}/multi-agent-review/var/benchmarks/re
 python3 -B scripts/benchmark.py "$cases" --baseline 8b9907c --candidate HEAD
 ```
 
+## Compare feature combinations
+
+The [feature list](../features.yaml) documents every switch. All 23 switches default to `true`. For normal reviews, put only the changes in `$XDG_DATA_HOME/multi-agent-review/var/features.yaml`. The default path is `~/.local/share/multi-agent-review/var/features.yaml`. Remove an override to restore its default. Use a flat YAML mapping with unique names and lowercase booleans. Comments and blank lines are allowed. The recorder rejects unknown names and invalid values at startup.
+
+For example, this private file disables two planning checks.
+
+```yaml
+rollback: false
+mixed_versions: false
+```
+
+For a controlled comparison, keep the skill commit, cases, model and level fixed. The runner ignores normal private overrides. Each side starts from the defaults at its commit. Pass a separate file to either or both sides. This example compares the default configuration with two switches off. It creates a temporary file and runs the preparation check with no model calls.
+
+```sh
+experiment="$(mktemp)"
+printf 'rollback: false\nmixed_versions: false\n' > "$experiment"
+python3 -B scripts/benchmark.py "$cases" --baseline HEAD --candidate HEAD \
+  --candidate-features "$experiment"
+rm "$experiment"
+```
+
+For a live comparison, include the live arguments from section 3 before removing the file. Use `--baseline-features` to customize the other side. To separate two effects, run the default, each switch alone and both together on the same cases. Compare paired results against the same default. Inspect the recorded worker settings and elapsed seconds as well as the findings.
+
+Blind reviews hide project notes, recurring focus and history. Test those switches in standard reviews with equivalent private history. A low budget has no flexible turns. Disabling separate verification also removes dedicated and correction turns. The runner rejects identical configurations on one commit and ignores these inactive differences. An enabled switch permits a check. Whether a particular change exercises that check depends on the change and the remaining budget.
+
 ## 3. Compare actual reports on request
 
 Live runs consume model usage. Two cases × two versions × three trials launch **12 reviews**, each with its own worker budget. Use an approved Codex environment with native agents. Set `MODEL` to an available coordinator model ID. Use a new private output file for each comparison.
@@ -73,6 +98,7 @@ python3 -B scripts/benchmark.py "$cases" --score "$results"
 | `recall` | Known defects found divided by known defects presented. Unknown bugs are outside the denominator. |
 | `precision` | Distinct matches divided by distinct matches plus confirmed false alarms. Missing when unresolved or no findings. |
 | `worker_usd` | Sum of reported worker costs, excluding the coordinator. Missing if any worker cost is unknown. |
+| `seconds` | Total elapsed review time per side across all cases and trials. |
 | `lost_cases` | Defects the baseline found in more than half its trials and the candidate missed every time. |
 
 **Release rule.** Use a scored run to check a change. Exit 2 means incomplete or inconclusive, including fewer than three paired trials, unresolved judgments or both versions missing all known defects. Exit 1 means regression if recall or precision fell, a case was lost, or new false alarms appeared with no baseline precision. Exit 0 on scoring means no regression detected under these rules. A preparation check also exits 0 on success and reports `model_calls: 0`. It gives no quality verdict.

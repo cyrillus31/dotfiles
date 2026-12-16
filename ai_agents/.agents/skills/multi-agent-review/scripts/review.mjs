@@ -1,4 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -119,7 +121,10 @@ function start({ mode, ...row }) {
     project,
     subject,
   )
-  const hint = mode === 'blind' ? null : one(
+  const loader = fileURLToPath(new URL('features.py', import.meta.url))
+  const override = join(directory, 'var', 'features.yaml')
+  const config = JSON.parse(execFileSync('python3', ['-B', loader, row.level, override], { encoding: 'utf8' }))
+  const hint = mode === 'blind' || !config.features.recurring_focus ? null : one(
     'SELECT category,subjects FROM recurring WHERE project=? AND subjects>=2 ORDER BY subjects DESC,category LIMIT 1',
     project,
   )
@@ -129,7 +134,7 @@ function start({ mode, ...row }) {
   requireValue(skill_version, 'Expected metadata.version in SKILL.md')
   revision.update(instructions)
   for (const file of ['../references/review-record.md', 'review.mjs', 'schema.sql',
-    'budgets.json', 'workflow.py', 'history.py'])
+    'budgets.json', 'workflow.py', 'history.py', '../features.yaml', 'features.py'])
     revision.update(readFileSync(new URL(file, import.meta.url)))
   const run_id = randomUUID()
   const focus = hint?.category ?? null
@@ -142,15 +147,18 @@ function start({ mode, ...row }) {
     focus,
     focus_count,
     skill_version,
+    features: JSON.stringify(config.features),
+    worker_budget: JSON.stringify(config.budget),
     rules_revision: revision.digest('hex'),
     status: 'running',
     stale: null,
     finished_at: null,
   })
   if (mode !== undefined) insert('workflow', { run_id, mode })
-  if (mode === 'blind') return { run_id, round, mode, skill_version }
-  if (mode === 'standard') return { run_id, round, mode, skill_version, ...projectNotes(project) }
-  return { run_id, round, skill_version, focus, focus_count, ...projectNotes(project) }
+  const info = { run_id, round, mode, skill_version, ...config }
+  if (mode === 'blind') return info
+  const notes = config.features.project_notes ? projectNotes(project) : {}
+  return { ...info, ...notes, ...(mode ? {} : { focus, focus_count }) }
 }
 
 function record(review, events) {
@@ -182,6 +190,7 @@ function record(review, events) {
       }
     }
     if (table === 'verdict_resolutions') {
+      requireValue(review.features?.verdict_resolutions !== false, 'Verdict resolutions disabled')
       requireValue(typeof row.reason === 'string' && row.reason.trim() &&
         typeof row.evidence === 'string' && row.evidence.trim(), 'Supply a resolution reason and evidence')
       requireValue(one(`SELECT 1 FROM verifier_conflicts JOIN findings USING(run_id,defect_id)
@@ -193,6 +202,8 @@ function record(review, events) {
         ['in_scope', 'out_of_scope', 'needs_decision'].includes(row.scope_status),
         'Set scope_status for each finding',
       )
+    if (table === 'findings' && row.scope_status === 'out_of_scope' && row.reported)
+      requireValue(review.features?.out_of_scope_suggestions !== false, 'Out-of-scope suggestions disabled')
     if (table === 'passes' && row.discovery_wave != null)
       requireValue(row.role === 'finder' && ['initial', 'gap'].includes(row.discovery_wave),
         'Only finders have an initial or gap discovery wave')
@@ -261,7 +272,7 @@ function record(review, events) {
 function finish(review, row) {
   requireValue(review.status === 'running', 'Review already frozen')
   requireValue(['complete', 'partial', 'failed'].includes(row.status), 'Invalid final status')
-  const budget = limits[review.level]
+  const budget = review.worker_budget ?? limits[review.level]
   const finders = budget.finders.length
   const verifiers = budget.verifiers.length
   const maximum = budget.turns
@@ -298,13 +309,19 @@ function finish(review, row) {
     row.uncovered_areas = JSON.stringify([...new Set(areas)])
   }
   if (row.status === 'complete') {
-    const conflict = one(`SELECT defect_id FROM verifier_conflicts
+    const conflict = review.features?.verdict_resolutions !== false && one(`SELECT defect_id FROM verifier_conflicts
       LEFT JOIN verdict_resolutions USING(run_id,defect_id)
       WHERE run_id=? AND verdict IS NULL LIMIT 1`, id)
     requireValue(!conflict, `Unresolved verifier conflict for ${conflict?.defect_id}. Record a resolution or finish partial.`)
     if (workflow) {
       requireValue(workflow.phase === 'decide' && row.uncovered_areas === '[]',
         'Finish scheduled verification and report uncovered areas first')
+      if (review.features?.independent_verification === false) {
+        const missing = one(`SELECT 1 FROM candidates c WHERE c.run_id=? AND NOT EXISTS (
+          SELECT 1 FROM checks k JOIN passes p USING(run_id,pass_id)
+          WHERE k.run_id=c.run_id AND k.defect_id=c.defect_id AND p.role='coordinator') LIMIT 1`, id)
+        requireValue(!missing, 'Coordinator must check each claim when separate verification is off')
+      }
       const unchecked = one(
         `SELECT 1 FROM candidates c JOIN passes f USING(run_id,pass_id)
          JOIN passes v ON v.run_id=c.run_id AND v.role='verifier'
@@ -357,7 +374,7 @@ function stats(project) {
     runs: query(
       'SELECT level,status,stale,count(*) AS rounds FROM runs WHERE project=? GROUP BY level,status,stale',
     ),
-    rounds: query(`SELECT run_id,subject,round,skill_version,rules_revision,level,status,stale,started_at,focus,focus_count,
+    rounds: query(`SELECT run_id,subject,round,skill_version,rules_revision,features,level,status,stale,started_at,focus,focus_count,
       (SELECT count(*) FROM candidates c WHERE c.run_id=r.run_id) AS candidates,
       (SELECT count(DISTINCT defect_id) FROM candidates c WHERE c.run_id=r.run_id) AS unique_claims,
       (SELECT count(*) FROM findings f WHERE f.run_id=r.run_id AND verdict='confirmed'
@@ -367,7 +384,8 @@ function stats(project) {
       (SELECT CASE WHEN count(*)=count(scope_status) THEN count(*) FILTER(WHERE scope_status='out_of_scope' AND reported=1) END
         FROM findings f WHERE f.run_id=r.run_id) AS out_of_scope,
       (SELECT count(*) FROM passes p WHERE p.run_id=r.run_id AND focus_applied=1) AS focus_used
-      FROM runs r WHERE project=? ORDER BY started_at,subject,round`),
+      FROM runs r WHERE project=? ORDER BY started_at,subject,round`)
+      .map((row) => ({ ...row, features: JSON.parse(row.features) })),
     discovery: query(`WITH found AS (
       SELECT f.run_id,f.defect_id,
         max(p.discovery_wave='initial') AS initial_hit, max(p.discovery_wave='gap') AS gap_hit
@@ -421,6 +439,8 @@ function execute() {
   requireValue(id, 'Usage: review.mjs start | stats PROJECT | record|finish|export RUN_ID')
   const review = one('SELECT * FROM runs WHERE run_id=?', id)
   requireValue(review, 'Unknown run_id')
+  review.features = JSON.parse(review.features)
+  review.worker_budget = JSON.parse(review.worker_budget)
   if (command === 'record') return record(review, input())
   if (command === 'finish') return finish(review, input())
   requireValue(command === 'export', 'Unknown command')
@@ -445,6 +465,7 @@ try {
   for (const [table, field] of [
     ['findings', 'scope_status'], ['passes', 'context_mode'],
     ['runs', 'skill_version'], ['runs', 'uncovered_areas'], ['passes', 'discovery_wave'],
+    ['runs', 'features'], ['runs', 'worker_budget'],
   ]) {
     const columns = all('PRAGMA table_info(' + table + ')')
     if (columns.length && !columns.some((column) => column.name === field)) {

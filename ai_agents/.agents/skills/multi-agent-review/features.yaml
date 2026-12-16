@@ -1,0 +1,33 @@
+# All features default to true. Override selected keys in private var/features.yaml.
+# These comments describe what each switch enables.
+
+# Planning and assignment
+specialized_finders: true       # Assign a different specialty to each finder.
+isolated_assignments: true     # Hide other assignments in the same wave.
+multiple_finders: true         # Use the full initial finder count for this level.
+model_diversity: true          # Use the preferred model family for each role.
+end_to_end_trace: true         # Trace writes through downstream readers.
+test_quality: true             # Check whether tests detect broken behavior.
+concurrency: true              # Check interruption and operation order.
+simplification: true           # Look for unnecessary complexity.
+
+# Deployment checklist
+migration_order: true          # Check readers and writers at each migration step.
+rollback: true                 # Check old code against new state.
+mixed_versions: true           # Check compatibility during rollout.
+production_settings: true      # Resolve defaults, overrides and feature flags.
+
+# Project evidence
+project_notes: true            # Load matching private note links.
+recurring_focus: true          # Suggest a recurring issue category.
+project_history: true          # Offer lessons from previous runs.
+component_history: true        # Rank lessons by file and directory.
+
+# Discovery, verification and reporting
+gap_discovery: true            # Use spare turns to cover missed scenarios.
+independent_verification: true # Schedule separate verifiers. Otherwise the coordinator checks.
+second_verifier: true          # Reserve a second verifier at high effort.
+dedicated_checks: true         # Use spare turns to validate one claim at a time.
+corrections: true              # Allow a separate check without a claim ID.
+verdict_resolutions: true      # Require a separate evidence record for conflicting verdicts.
+out_of_scope_suggestions: true # Report optional improvements separately.

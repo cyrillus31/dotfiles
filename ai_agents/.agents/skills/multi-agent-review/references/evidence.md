@@ -41,9 +41,12 @@
 | Review only. Keep product decisions open and separate optional work. | The author controls scope and changes. | Require explicit team authorization before changing the review boundary. |
 | Assign relevant deployment risks within the existing budget. | A change can work on a fully upgraded system and fail during rollout. | Check whether later reviews still find defects in deployment steps that nobody checked. |
 | Require a documented resolution for opposing verifier verdicts. | A final verdict alone cannot explain which test conditions caused the disagreement. | Compare the recorded reasons and evidence with later independent decisions on disputed findings. |
+| Pin a [feature configuration](../features.yaml) at the start of each review. | Changing several rules at once makes it hard to identify which rule helped. | Compare one switch at a time, then test combinations on the same cases. |
 | At least three paired trials and a conservative [regression rule](benchmark.md). | Catch obvious losses while the case set is small. | Revisit thresholds after measuring variation between repeated runs of the same version. |
 
 ## Release history
+
+**0.4.0** — Added default-on switches for review planning, worker selection, history, verification and reporting. Each run records its settings and worker budget. The [benchmark](benchmark.md#compare-feature-combinations) can compare two configurations of the same revision and report time, cost and review quality.
 
 **0.3.0** — The recorder blocks completion when opposing verifier verdicts lack a coordinator decision, reason or supporting evidence. Unresolved reviews remain partial. The export preserves both checks and the decision.
 
@@ -53,6 +56,6 @@
 
 For each release, set `metadata.version` in [SKILL.md](../SKILL.md) and log the improvements here, newest first. Use `major.minor.patch`. Increase the major number for incompatible interfaces, minor for new review behavior and patch for compatible corrections. Tag the tested commit as `multi-agent-review-vX.Y.Z`. A version identifies a release. The rules hash distinguishes local edits within a release.
 
-**Maintenance rule.** When the design changes, update the affected row, its source and its test in the same change. Record the check date. For a measured claim, include both skill revisions, case count, trial count, model settings and unresolved judgments. Keep private examples and review records outside this repository.
+**Maintenance rule.** When the design changes, update the affected row, its source and its test in the same change. Give new optional behaviors a default-on flag. Check both states. Record the check date. For a measured claim, include both skill revisions, feature settings, case count, trial count, model settings and unresolved judgments. Keep private examples and review records outside this repository.
 
 **What would justify wider use?** On changes held back from development, compare first-round detection, false alarms and cost. Then freeze the skill's report before an independent human review of the same revision. Count additional confirmed defects by severity. These sources justify a pilot. Replacing peer review needs separate evidence.

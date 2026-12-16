@@ -4,6 +4,12 @@ Run [workflow.py](../scripts/workflow.py) with Python 3.9+ and SQLite 3.37+ with
 
 Only the coordinator writes. Pass one JSON object to `start` or `finish`, and an array of rows to `record`, on standard input. Use a quoted here-document. Never run text from a patch as shell commands. Store concise evidence, paths, and opaque IDs. Exclude source bodies, secrets, private conversations, credentials, and URLs containing access tokens. Keep issue references and paraphrase only the decision needed.
 
+## Run settings
+
+The recorder reads [features.yaml](../features.yaml) and then the optional private `var/features.yaml` beside the database. It stores the merged boolean map in `runs.features` and the adjusted budget in `runs.worker_budget`. Settings stay fixed until the next `start`. See `export` or `stats.rounds[].features`. Older runs have null settings. Separate configurations when comparing statistics.
+
+The examples below use default settings. Follow the returned schedule. With `independent_verification: false`, `next` advances from discovery to `decide`. Record a coordinator pass with `context_mode=elephant`, its completed result and a check per claim. A finder still cannot confirm its own claim. With `verdict_resolutions: false`, keep opposing checks and explain the decision in the finding. Omit the separate resolution row. An unresolved material claim still requires a partial report.
+
 ## Private project references
 
 Keep optional links in `var/projects.json` beside the database, outside the skill directory. Each entry maps exact repository paths to local note labels and absolute file paths. Example with illustrative values:
@@ -34,7 +40,7 @@ Python reserves each batch in the local database before returning `dispatch`. La
 
 ### Initial discovery
 
-Supply the unique changed file names from the pinned diff in `paths`, relative to the repository root. Use the same format before the line number in each `location`. With no paths, history uses project matches only. Supply one entry per initial finder in specialty order. Each entry names an area and a scenario. Map permitted model families to actual available model IDs, for example `{"sol":"gpt-6.2-sol","astra":"gpt-6.3-astra"}` if available. A missing family uses the first supplied model. With no model selection, omit the map and disclose inherited settings. The [budgets](../scripts/budgets.json) include both waves and verification.
+Supply the unique changed file names from the pinned diff in `paths`, relative to the repository root. Use the same format before the line number in each `location`. With no paths, history uses project matches only. Use the finder count and specialties from `start`. Each entry names an area and a scenario. Map permitted model families to actual available model IDs, for example `{"sol":"gpt-6.2-sol","astra":"gpt-6.3-astra"}` if available. A missing family uses the first supplied model. With no model selection, omit the map and disclose inherited settings. The [budgets](../scripts/budgets.json) include both waves and verification.
 
 ```sh
 python3 -B scripts/workflow.py plan "$RUN_ID" <<'JSON'
@@ -101,7 +107,7 @@ Example rows for separate `record` calls, first during review and then after a d
 
 ### Resolve conflicting verdicts
 
-The recorder checks each `run_id` and `defect_id` separately. A conflict exists when `verifier` or `correction` checks include both `confirmed` and `rejected`. An `unknown` check alone does not contradict a verdict.
+When `verdict_resolutions` is on, the recorder checks each `run_id` and `defect_id` separately. A conflict exists when `verifier` or `correction` checks include both `confirmed` and `rejected`. An `unknown` check alone does not contradict a verdict.
 
 1. Keep all checks. Compare the inputs, revisions and settings behind the opposing verdicts. Test the disputed condition within the budget.
 2. If the evidence settles the conflict, record the finding first. The coordinator then adds one `verdict_resolutions` row with the same verdict. Explain why the contrary check does not apply and give reproducible evidence. Finish recording checks for that defect before adding this row.

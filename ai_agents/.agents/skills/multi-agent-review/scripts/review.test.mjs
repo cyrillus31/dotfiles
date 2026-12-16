@@ -127,8 +127,83 @@ test('deployment risks stay assigned or recorded as gaps when no turns remain', 
   assert.deepEqual(review.uncovered_areas, uncovered_areas)
 })
 
-function splitVerdicts(t) {
+function configure(directory, yaml) {
+  const folder = join(directory, 'multi-agent-review', 'var')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'features.yaml'), yaml)
+}
+
+test('all features default on and invalid overrides abort before a run is created', (t) => {
+  const { directory, start, stats } = fixture(t)
+  const defaults = start('mr:defaults', { mode: 'standard' })
+  assert.ok(Object.values(defaults.features).every((value) => value === true))
+  assert.equal(defaults.planning_checks.length, 8)
+  assert.equal(defaults.specialties.length, 1)
+  for (const yaml of ['typo: false', 'rollback: no', 'rollback: true\nrollback: false']) {
+    configure(directory, yaml)
+    assert.throws(() => start('mr:invalid'), /feature|Expected name/)
+  }
+  assert.equal(stats().rounds.length, 1)
+})
+
+test('a run pins its feature combination, worker limits and planning checks', (t) => {
+  const { directory, start, call, record, finish, dump, stats } = fixture(t)
+  configure(directory, `# experimental profile
+rollback: false
+production_settings: false
+specialized_finders: false
+multiple_finders: false
+second_verifier: false
+model_diversity: false
+gap_discovery: false
+dedicated_checks: false
+corrections: false
+out_of_scope_suggestions: false`)
+  const run = start('mr:flags', { mode: 'standard', level: 'high' })
+  const id = run.run_id
+  assert.equal(run.budget.turns, 4)
+  assert.deepEqual(run.specialties, [])
+  assert.doesNotMatch(run.planning_checks.join(' '), /Rollback|production settings/)
+  assert.match(run.planning_checks.join(' '), /Migration order/)
+  configure(directory, 'rollback: true')
+  const plan = call('plan', id, { assignments: ['migration'], models: { luna: 'one', sol: 'two', astra: 'three' } })
+  assert.equal(plan.dispatch[0].model, 'one')
+  record(id, result('initial-1', 'finder'), { ...candidate, pass_id: 'initial-1' })
+  call('reflect', id)
+  const verify = call('next', id, { gaps: ['another check'] })
+  assert.equal(verify.phase, 'verify')
+  assert.deepEqual(verify.dispatch.map((worker) => worker.model), ['one'])
+  record(id, result('verify-1', 'verifier'), { ...check, pass_id: 'verify-1' })
+  assert.throws(() => call('next', id, { priority: ['d1'] }), /disabled/)
+  assert.throws(() => call('next', id, { corrections: ['recheck'] }), /disabled/)
+  call('next', id, {})
+  assert.throws(() => record(id, { ...finding, scope_status: 'out_of_scope' }), /disabled/)
+  record(id, finding)
+  finish(id, { uncovered_areas: [] })
+  assert.deepEqual(dump(id).features, run.features)
+  assert.deepEqual(stats().rounds[0].features, run.features)
+  assert.equal(start('mr:next').features.rollback, true)
+})
+
+test('shared finder plans exclude history and coordinator checks replace disabled verifier turns', (t) => {
+  const { directory, start, call, record, finish } = fixture(t)
+  configure(directory, 'isolated_assignments: false\nindependent_verification: false')
+  const { run_id: id } = start('mr:coordinator', { mode: 'blind', level: 'medium' })
+  const assignments = ['state', 'callers']
+  const plan = call('plan', id, { assignments })
+  assert.deepEqual(plan.dispatch[0].shared_plan, assignments)
+  record(id, result('initial-1', 'a'), result('initial-2', 'b'), { ...candidate, pass_id: 'initial-1' })
+  call('reflect', id)
+  assert.equal(call('next', id, { gaps: [] }).phase, 'decide')
+  assert.throws(() => record(id, finding), /separate completed check/)
+  record(id, { ...pass('lead', 'coordinator'), context_mode: 'elephant' }, result('lead', 'coordinator'),
+    { ...check, pass_id: 'lead' }, finding)
+  assert.equal(finish(id, { uncovered_areas: [] }).turns, 2)
+})
+
+function splitVerdicts(t, override) {
   const review = fixture(t)
+  if (override) configure(review.directory, override)
   const { call, start, record } = review
   const { run_id: id } = start('mr:split', { level: 'high', mode: 'standard' })
   const { dispatch } = call('plan', id, { assignments: ['limits', 'callers', 'state', 'refunds'] })
@@ -141,6 +216,14 @@ function splitVerdicts(t) {
   call('next', id, {})
   return { ...review, id }
 }
+
+test('disabling separate verdict resolutions retains opposing checks and the final finding', (t) => {
+  const { id, record, finish, dump } = splitVerdicts(t, 'verdict_resolutions: false')
+  record(id, finding)
+  finish(id, { uncovered_areas: [] })
+  assert.equal(dump(id).checks.length, 2)
+  assert.equal(dump(id).findings[0].verdict, 'confirmed')
+})
 
 test('split verifier verdicts require a coordinator resolution with evidence before completion', (t) => {
   const { id, record, finish, dump } = splitVerdicts(t)
@@ -281,6 +364,33 @@ test('lessons are private, project-specific, deduplicated and corrected by feedb
     assert.ok(!JSON.stringify(next).includes('lost draft'))
     assert.equal(stats().learning.find((row) => row.run_id === id).applied, 1)
   }
+})
+
+test('project notes, recurring focus, history and path ranking can be disabled independently', (t) => {
+  const { directory, start, record, finish, call } = fixture(t)
+  for (const subject of ['mr:a', 'mr:b']) {
+    const { run_id: id } = start(subject)
+    record(id, ...turns, candidate, check, finding)
+    finish(id)
+  }
+  configure(directory, 'component_history: false')
+  writeFileSync(join(directory, 'multi-agent-review/var/projects.json'),
+    JSON.stringify([{ projects: ['checkout'], notes: { policy: '/private/policy' } }]))
+  function reflect() {
+    const run = start('mr:next', { mode: 'standard' })
+    call('plan', run.run_id, { assignments: ['check limits'], paths: ['cart.js'] })
+    record(run.run_id, result('initial-1', 'reader'))
+    return { ...run, ...call('reflect', run.run_id) }
+  }
+  const project = reflect()
+  assert.equal(project.coordinator_only[0].match, 'project')
+  assert.equal(project.focus, 'validation')
+  assert.ok(project.notes)
+  configure(directory, 'project_notes: false\nrecurring_focus: false\nproject_history: false')
+  const isolated = reflect()
+  assert.equal(isolated.focus, null)
+  assert.equal(isolated.notes, undefined)
+  assert.deepEqual(isolated.coordinator_only, [])
 })
 
 test('a requested existing defect counts, optional improvements never drive focus', (t) => {
@@ -518,6 +628,8 @@ test('a review started before migration can finish without invented scope or con
   db.exec(`UPDATE runs SET schema='mr_review_v1';
     DROP VIEW recurring;
     ALTER TABLE runs DROP COLUMN skill_version;
+    ALTER TABLE runs DROP COLUMN features;
+    ALTER TABLE runs DROP COLUMN worker_budget;
     ALTER TABLE runs DROP COLUMN uncovered_areas;
     ALTER TABLE passes DROP COLUMN discovery_wave;
     ALTER TABLE findings DROP COLUMN scope_status;
@@ -526,6 +638,7 @@ test('a review started before migration can finish without invented scope or con
   record(id, { ...finding, scope_status: undefined })
   finish(id)
   assert.equal(dump(id).skill_version, null)
+  assert.equal(dump(id).features, null)
   assert.equal(dump(id).passes[0].context_mode, null)
   assert.equal(stats().rounds[0].out_of_scope, null)
   assert.equal(stats().rounds[0].confirmed, 1)

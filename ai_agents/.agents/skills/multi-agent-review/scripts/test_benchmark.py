@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 import benchmark
+import features
 
 REFERENCE = {
     "id": "minimum",
@@ -29,6 +30,34 @@ def paired(before, after):
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_profiles_isolate_changes_and_ignore_disabled_paths_in_blind_mode(self):
+        defaults = (benchmark.SKILL / "features.yaml").read_text()
+        baseline = features.settings(defaults)
+        with tempfile.TemporaryDirectory() as temp:
+            override = Path(temp) / "experiment.yaml"
+            override.write_text("project_history: false\nsecond_verifier: false\n")
+            candidate = features.settings(defaults, override)
+            self.assertEqual(
+                benchmark.blind_features(baseline, "medium"),
+                benchmark.blind_features(candidate, "medium"),
+            )
+            self.assertEqual(
+                benchmark.blind_features(baseline, "high")
+                - benchmark.blind_features(candidate, "high"),
+                {"second_verifier"},
+            )
+            override.write_text("rollback: false\nmixed_versions: false\n")
+            checks = features.configuration("medium", override)
+            self.assertEqual(
+                benchmark.blind_features(baseline, "medium")
+                - benchmark.blind_features(checks["features"], "medium"),
+                {"rollback", "mixed_versions"},
+            )
+            self.assertTrue(baseline["rollback"])
+            self.assertFalse(
+                any("Rollback" in check for check in checks["planning_checks"])
+            )
+
     def test_paraphrases_and_duplicate_reports_count_once(self):
         equivalent = dict(HIT, trigger="Equality at minimum")
         trial = paired([HIT], [equivalent, equivalent])

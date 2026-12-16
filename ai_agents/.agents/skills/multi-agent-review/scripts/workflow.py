@@ -31,17 +31,28 @@ def schedule(db, command, run_id, request):
     ).fetchone()
     require(review, "Start a standard or blind review first")
     phase = review["phase"]
+    flags = json.loads(dict(review).get("features") or "{}")
     paths = [
         row[0]
         for row in db.execute("SELECT path FROM review_paths WHERE run_id=?", (run_id,))
     ]
+    if not flags.get("component_history", True):
+        paths = []
+    history = flags.get("project_history", True)
     if review["status"] != "running":
         require(command == "reflect", "Review already frozen")
-        return {"project_lessons": lessons(db, review["project"], "", paths)}
+        return {
+            "project_lessons": lessons(db, review["project"], "", paths)
+            if history
+            else []
+        }
 
-    budget = json.loads(Path(__file__).with_name("budgets.json").read_text())[
-        review["level"]
-    ]
+    budget = (
+        json.loads(dict(review).get("worker_budget") or "null")
+        or json.loads(Path(__file__).with_name("budgets.json").read_text())[
+            review["level"]
+        ]
+    )
     workers = db.execute(
         """SELECT pass_id, status, worker_id FROM passes LEFT JOIN results USING(run_id,pass_id)
            WHERE run_id=? AND role<>'coordinator' ORDER BY passes.rowid""",
@@ -64,7 +75,7 @@ def schedule(db, command, run_id, request):
         require(phase == "initial", "Reflect once after initial discovery")
         hints = (
             []
-            if review["mode"] == "blind"
+            if review["mode"] == "blind" or not history
             else lessons(db, review["project"], run_id, paths)
         )
         sources = [[hint["run_id"], hint["kind"], hint["source"]] for hint in hints]
@@ -145,6 +156,10 @@ def schedule(db, command, run_id, request):
             role = phase = "correction"
             priority = scenarios(request.get("priority", []))
             require(
+                flags.get("dedicated_checks" if priority else "corrections", True),
+                "Requested verification feature disabled",
+            )
+            require(
                 not priority or not request.get("corrections"),
                 "Choose priority IDs or corrections",
             )
@@ -168,9 +183,16 @@ def schedule(db, command, run_id, request):
         else:
             require(phase != "correction", "Only one correction wave is allowed")
             gaps = scenarios(request.get("gaps"))
-            if phase == "coverage" and gaps and spare > 0:
+            if (
+                phase == "coverage"
+                and gaps
+                and spare > 0
+                and flags.get("gap_discovery", True)
+            ):
                 phase = wave = "gap"
                 assignments = gaps[:spare]
+            elif not budget["verifiers"]:
+                phase, assignments = "decide", []
             else:
                 phase, role = "verify", "verifier"
                 assignments = [
@@ -183,9 +205,11 @@ def schedule(db, command, run_id, request):
     families = budget["finders" if role == "finder" else "verifiers"]
     for index, assignment in enumerate(assignments):
         pass_id = f"{phase}-{index + 1}"
-        requested_model = models.get(families[index % len(families)]) or next(
-            iter(models.values()), None
-        )
+        requested_model = next(iter(models.values()), None)
+        if flags.get("model_diversity", True):
+            requested_model = (
+                models.get(families[index % len(families)]) or requested_model
+            )
         db.execute(
             """INSERT INTO passes(run_id,pass_id,role,context_mode,discovery_wave,assignment,
                harness,requested_model,requested_effort,prior_findings_seen)
@@ -212,6 +236,11 @@ def schedule(db, command, run_id, request):
                 "pass_id": pass_id,
                 "role": role,
                 "assignment": assignment,
+                **(
+                    {"shared_plan": assignments}
+                    if role == "finder" and not flags.get("isolated_assignments", True)
+                    else {}
+                ),
                 "model": requested_model,
                 "effort": review["level"],
                 "fork_turns": "none",

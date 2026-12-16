@@ -13,6 +13,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from features import settings
+
 SKILL = Path(__file__).resolve().parents[1]
 
 
@@ -64,7 +66,7 @@ def copy_skill(commit, target):
         .decode()
         .splitlines()
     ):
-        if name == "SKILL.md" or name.startswith(
+        if name in {"SKILL.md", "features.yaml"} or name.startswith(
             ("references/", "scripts/", "agents/")
         ):
             if "test" in Path(name).name or name in {
@@ -92,7 +94,40 @@ def copy_skill(commit, target):
         "scripts/history.py",
     ):
         digest.update((target / name).read_bytes())
+    if (target / "features.yaml").exists():
+        for name in ("features.yaml", "scripts/features.py"):
+            digest.update((target / name).read_bytes())
     return digest.hexdigest()
+
+
+def profile(commit, override):
+    if not git(SKILL, "ls-tree", "--name-only", commit, "--", "features.yaml"):
+        require(override is None, "This revision predates feature flags")
+        return None
+    prefix = git(SKILL, "rev-parse", "--show-prefix").decode().strip()
+    return settings(
+        git(SKILL, "show", f"{commit}:{prefix}features.yaml").decode(), override
+    )
+
+
+def blind_features(flags, level):
+    """Ignore switches that cannot affect discovery in this blind run."""
+    active = {key for key, enabled in (flags or {}).items() if enabled}
+    active -= {
+        "project_notes",
+        "recurring_focus",
+        "project_history",
+        "component_history",
+    }
+    if level != "high" or "independent_verification" not in active:
+        active.discard("second_verifier")
+    if level == "low":
+        active -= {"multiple_finders", "gap_discovery"}
+    if level == "low" or "independent_verification" not in active:
+        active -= {"dedicated_checks", "corrections"}
+    if not active.intersection({"multiple_finders", "gap_discovery"}):
+        active.discard("isolated_assignments")
+    return active
 
 
 def report(database, case, level):
@@ -138,6 +173,7 @@ def report(database, case, level):
         ).fetchone()[0]
         return {
             "skill_version": dict(review).get("skill_version"),
+            "features": json.loads(dict(review).get("features") or "null"),
             "rules": review["rules_revision"],
             "worker_usd": costs,
             "workers": [dict(row) for row in workers],
@@ -145,15 +181,28 @@ def report(database, case, level):
         }
 
 
-def replay(case, commit, model, level, live):
+def replay(case, commit, model, level, live, flags=None):
     with tempfile.TemporaryDirectory(prefix="blind-review-") as temp:
         root = Path(temp).resolve()
         snapshot(case, root / "source")
         digest = copy_skill(commit, root / "reviewer")
-        if not live:
-            return
         data = root / "data"
         data.mkdir(mode=0o700)
+        if flags is not None:
+            override = data / "multi-agent-review/var/features.yaml"
+            override.parent.mkdir(parents=True)
+            override.write_text(
+                "".join(
+                    f"{key}: {str(value).lower()}\n" for key, value in flags.items()
+                )
+            )
+            require(
+                settings((root / "reviewer/features.yaml").read_text(), override)
+                == flags,
+                "Feature profile does not match pinned skill",
+            )
+        if not live:
+            return
         inputs = {key: case[key] for key in ("project", "scope", "base", "head")}
         prompt = f"""Run a single {level} read-only multi-agent review. Load reviewer/SKILL.md
 and its local references only. Use the native agent workflow from that exact copy.
@@ -186,6 +235,7 @@ Record the report via finish. No historical research. Inputs: {json.dumps(inputs
             timeout=1800,
         )
         review = report(data / "multi-agent-review/reviews.sqlite3", case, level)
+        require(review["features"] == flags, "Reviewer used different feature settings")
         require(
             review["rules"] == digest, "The reviewer loaded a different skill revision"
         )
@@ -261,6 +311,10 @@ def compare(cases, trials):
             row = {"case": name}
             for side, totals in counts.items():
                 review = trial[name][side]
+                if review.get("seconds") is None:
+                    totals["missing_time"] += 1
+                else:
+                    totals["seconds"] += review["seconds"]
                 if review.get("worker_usd") is None:
                     totals["missing_costs"] += 1
                 else:
@@ -288,6 +342,7 @@ def compare(cases, trials):
             "unjudged": totals["unjudged"],
             "false_alarms": totals["false_alarms"],
             "worker_usd": None if totals["missing_costs"] else totals["worker_usd"],
+            "seconds": None if totals["missing_time"] else round(totals["seconds"], 2),
         }
     for key, hits in counts["baseline"].items():
         if (
@@ -328,6 +383,8 @@ def main():
     parser.add_argument("suite", type=Path)
     parser.add_argument("--baseline")
     parser.add_argument("--candidate", default="HEAD")
+    parser.add_argument("--baseline-features", type=Path)
+    parser.add_argument("--candidate-features", type=Path)
     parser.add_argument("--model")
     parser.add_argument("--level", choices=["low", "medium", "high"], default="medium")
     parser.add_argument("--runs", type=int, default=1)
@@ -371,6 +428,10 @@ def main():
         grade(case, {"findings": []})
     fingerprint = hashlib.sha256(json.dumps(cases, sort_keys=True).encode()).hexdigest()
     if args.score:
+        require(
+            not args.baseline_features and not args.candidate_features,
+            "Rescore uses recorded features",
+        )
         record = json.loads(args.score.read_text())
         require(record["suite"] == fingerprint, "Suite changed since replay")
     else:
@@ -379,9 +440,15 @@ def main():
             key: revision(SKILL, ref)
             for key, ref in [("baseline", args.baseline), ("candidate", args.candidate)]
         }
+        profiles = {
+            "baseline": profile(commits["baseline"], args.baseline_features),
+            "candidate": profile(commits["candidate"], args.candidate_features),
+        }
         require(
-            commits["baseline"] != commits["candidate"],
-            "Select different skill revisions",
+            commits["baseline"] != commits["candidate"]
+            or blind_features(profiles["baseline"], args.level)
+            != blind_features(profiles["candidate"], args.level),
+            "Select different revisions or features active in this blind review",
         )
         if args.live:
             require(
@@ -391,6 +458,7 @@ def main():
         record = {
             "suite": fingerprint,
             "commits": commits,
+            "features": profiles,
             "model": args.model,
             "level": args.level,
             "trials": [],
@@ -405,7 +473,12 @@ def main():
                     else ["baseline", "candidate"]
                 ):
                     trial[name][side] = replay(
-                        case, commits[side], args.model, args.level, args.live
+                        case,
+                        commits[side],
+                        args.model,
+                        args.level,
+                        args.live,
+                        profiles[side],
                     )
             record["trials"].append(trial)
         if not args.live:
@@ -414,6 +487,7 @@ def main():
                     {
                         "snapshots_verified": list(cases),
                         "commits": commits,
+                        "features": profiles,
                         "model_calls": 0,
                     }
                 )
@@ -422,6 +496,7 @@ def main():
         with args.output.open("x") as output:
             json.dump(record, output, indent=2)
     summary = compare(cases, record["trials"])
+    summary["features"] = record.get("features")
     print(json.dumps(summary, indent=2))
     return {"pass": 0, "regression": 1, "inconclusive": 2}[summary["status"]]
 

@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS runs (
   target_sha TEXT, merged_tree TEXT, tested_sha TEXT, pipeline_id INTEGER, local_diff_hash TEXT,
   files_changed INTEGER, additions INTEGER, deletions INTEGER, rules_revision TEXT NOT NULL, skill_version TEXT,
   prior_findings_seen INTEGER CHECK(prior_findings_seen IN (0,1)),
+  features TEXT CHECK(features IS NULL OR json_valid(features)),
+  worker_budget TEXT CHECK(worker_budget IS NULL OR json_valid(worker_budget)),
   status TEXT DEFAULT 'running' CHECK(status IN ('running','complete','partial','failed')),
   stale INTEGER CHECK(stale IN (0,1)), coverage TEXT, gaps TEXT, uncovered_areas TEXT,
   UNIQUE(project,subject,round)
