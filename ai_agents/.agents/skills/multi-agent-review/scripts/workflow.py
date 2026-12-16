@@ -30,6 +30,41 @@ def scenarios(values):
     return values
 
 
+def revision_comparison(review, flags):
+    return (
+        flags.get("scenario_coverage")
+        and flags.get("revision_comparison")
+        and not review.get("local_diff_hash")
+        and all(
+            re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", review.get(key) or "")
+            for key in ("base_sha", "head_sha")
+        )
+    )
+
+
+def planned_scenarios(values, compare_revisions):
+    if not compare_revisions:
+        return dict.fromkeys(scenarios(values))
+    require(isinstance(values, list), "Provide an ordered list of concrete scenarios")
+    for case in values:
+        require(
+            isinstance(case, dict)
+            and case.keys() == {"scenario", "initial_state", "action"}
+            and isinstance(case["initial_state"], dict)
+            and case["initial_state"]
+            and isinstance(case["action"], str)
+            and case["action"].strip(),
+            "Supply scenario, initial_state and action per concrete scenario",
+        )
+    names = scenarios([case["scenario"] for case in values])
+    return {
+        name: json.dumps(
+            {"initial_state": case["initial_state"], "action": case["action"]}
+        )
+        for name, case in zip(names, values)
+    }
+
+
 def diff_signals(source, review, flags):
     """Read added lines only. Never send source text or file names to the prompt."""
     enabled = {
@@ -133,6 +168,7 @@ def schedule(db, command, run_id, request):
     require(review, "Start a standard or blind review first")
     phase = review["phase"]
     flags = json.loads(dict(review).get("features") or "{}")
+    compare_revisions = revision_comparison(dict(review), flags)
     paths = [
         row[0]
         for row in db.execute("SELECT path FROM review_paths WHERE run_id=?", (run_id,))
@@ -285,13 +321,16 @@ def schedule(db, command, run_id, request):
             require(
                 "scenarios" in request, "Supply ranked scenarios, or [] if none apply"
             )
-            planned = scenarios(request["scenarios"])
+            planned = planned_scenarios(request["scenarios"], compare_revisions)
             require(
                 all(name == name.strip() for name in planned), "Trim scenario names"
             )
             db.executemany(
-                "INSERT INTO scenario_plans VALUES(?,?,?)",
-                [(run_id, name, rank) for rank, name in enumerate(planned)],
+                "INSERT INTO scenario_plans(run_id,scenario,priority,case_input) VALUES(?,?,?,?)",
+                [
+                    (run_id, name, rank, case_input)
+                    for rank, (name, case_input) in enumerate(planned.items())
+                ],
             )
         else:
             require(not request.get("scenarios"), "Scenario coverage disabled")
@@ -402,10 +441,25 @@ def schedule(db, command, run_id, request):
     )
     require(selected.keys() <= allowed, "Select checks for dispatched finders only")
     dispatch = []
+    cases = {}
+    if compare_revisions and role == "finder":
+        cases = {
+            name: {"scenario": name, **json.loads(case_input)}
+            for name, case_input in db.execute(
+                """SELECT scenario,case_input FROM scenario_plans
+                   WHERE run_id=? AND case_input IS NOT NULL ORDER BY priority""",
+                (run_id,),
+            )
+        }
+    initial_cases = list(cases) if phase == "initial" else []
     families = budget["finders" if role == "finder" else "verifiers"]
     for index, assignment in enumerate(assignments):
         pass_id = f"{phase}-{index + 1}"
         cues = []
+        case_names = initial_cases[index : index + 1]
+        if assignment in missing_actions:
+            case_names = [assignment, *extra_actions.get(assignment, [])]
+        assigned_cases = [cases[name] for name in case_names if name in cases]
         if phase == "initial" and index == 0 and flags.get("user_scenario"):
             if flags.get("independent_scenarios"):
                 cues.append("independent_scenarios")
@@ -423,9 +477,11 @@ def schedule(db, command, run_id, request):
         if "scenario_review" in cues and flags.get("behavior_inventory"):
             cues.append("behavior_inventory")
         if flags.get("scenario_coverage") and (
-            assignment in missing_actions or pass_id == "initial-1"
+            assignment in missing_actions or pass_id == "initial-1" or assigned_cases
         ):
             cues.append("scenario_coverage")
+            if compare_revisions:
+                cues.append("revision_comparison")
         if phase == "initial" and index == min(1, len(assignments) - 1):
             cues.extend(key for key in signals if key != "scan_limit")
         requested_model = next(iter(models.values()), None)
@@ -433,6 +489,7 @@ def schedule(db, command, run_id, request):
             requested_model = (
                 models.get(families[index % len(families)]) or requested_model
             )
+        requested_model = budget.get("fixed_model", requested_model)
         db.execute(
             """INSERT INTO passes(run_id,pass_id,role,context_mode,discovery_wave,assignment,
                harness,requested_model,requested_effort,prior_findings_seen)
@@ -472,8 +529,14 @@ def schedule(db, command, run_id, request):
         checks = scenarios(selected.get(pass_id, []))
         require(set(checks) <= CHECKS.keys(), "Unknown planning check")
         job = dispatch[-1]
+        if assigned_cases:
+            job["scenario_cases"] = assigned_cases
+        unstructured_extras = [
+            name for name in extra_actions.get(assignment, []) if name not in cases
+        ]
+        if unstructured_extras:
+            job["additional_scenarios"] = unstructured_extras
         if assignment in extra_actions:
-            job["additional_scenarios"] = extra_actions[assignment]
             cues.append("scenario_batching")
         job["prompt"] = briefs.build(db, review, job, budget, flags, checks, cues)
     db.execute("UPDATE workflow SET phase=? WHERE run_id=?", (phase, run_id))
@@ -547,6 +610,7 @@ def guide(section):
         "questions": "Open questions",
         "metrics": "Context measurements",
         "scenarios": "Scenario evidence",
+        "compare": "Compare pinned revisions",
         "notes": "Private project references",
     }
     require(section in headings, f"Choose from {', '.join(headings)}")
@@ -584,6 +648,13 @@ def run(command, run_id, request):
             info["scenario_coverage"] = (
                 "Plan ranked scenarios or [] if none apply. See guide scenarios."
             )
+            if flags.get("revision_comparison"):
+                info["revision_comparison"] = bool(revision_comparison(request, flags))
+                if info["revision_comparison"]:
+                    info["scenario_coverage"] = (
+                        "Plan ranked cases with scenario, initial_state and action, or []. "
+                        "See guide scenarios."
+                    )
             if (
                 flags.get("behavior_inventory")
                 and flags.get("scenario_review")

@@ -47,6 +47,10 @@
 
 ## Release history
 
+**0.8.0** — `revision_comparison` routes ranked starting states and actions to the initial finders. The recorder requires evidence from both pinned revisions for a checked case. Unchecked cases still go through the existing gap scheduler. `high_sol_only` requests `gpt-6.2-sol` for every high-profile worker. Statistics include requested models and observed model versions per run. Cases with missing evidence stay open. Worker limits stay fixed. See the [comparison protocol](review-record.md#compare-pinned-revisions) and [benchmark controls](benchmark.md#compare-feature-combinations).
+
+The release passed 30 Python tests and 34 recorder tests. Two high-effort workers traced a synthetic change on both revisions. One found a color reset when the caller reused the current name. The other checked that changing the name preserved the color. The recorder accepted both paired cases. The results establish the evidence flow on that sample. Live merge request coverage and recall remain unmeasured for this release.
+
 **0.7.2** — `behavior_inventory` asks reviewers to check distinct effects before tracing one in detail. `scenario_batching` assigns up to three uncovered actions per spare reviewer and reserves the same verification budget. A draft that required two branches for one action left less room for other changes in a small trial. We dropped it.
 
 In six synthetic changes, 0.7.2 recorded evidence for 39 of 39 planned actions. Version 0.7.1 covered 21 of 22. Both used 23 worker turns and surfaced all 19 planted behavior changes, including open product decisions. Confirmed in-scope matches were 16 and 17 respectively. The plans differed and each configuration ran once per change. These results support broader recorded coverage. They do not establish better defect detection. On five historical changes the candidate checked 20 of 25 planned actions and matched none of 13 reviewer-reported behavior issues. All five reviews were partial. Keep human review. See the [scenario controls](review-record.md#scenario-evidence).

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 
 from features import settings
@@ -132,6 +133,10 @@ def blind_features(flags, level):
         active -= {"multiple_finders", "gap_discovery"}
     if not {"gap_discovery", "scenario_coverage"} <= active:
         active.discard("scenario_batching")
+    if "scenario_coverage" not in active:
+        active.discard("revision_comparison")
+    if level != "high":
+        active.discard("high_sol_only")
     if level == "low" or "independent_verification" not in active:
         active -= {"dedicated_checks", "corrections"}
     if not active.intersection({"multiple_finders", "gap_discovery"}):
@@ -140,7 +145,7 @@ def blind_features(flags, level):
 
 
 def report(database, case, level):
-    with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as db:
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         reviews = db.execute(
             "SELECT * FROM runs JOIN workflow USING(run_id)"
@@ -190,10 +195,19 @@ def report(database, case, level):
         coverage = None
         features = json.loads(dict(review).get("features") or "null")
         if features and features.get("scenario_coverage"):
+            paired_count = (
+                """, count(priority) FILTER(WHERE EXISTS (
+                  SELECT 1 FROM scenario_checks s WHERE s.run_id=scenario_coverage.run_id
+                  AND s.scenario=scenario_coverage.scenario AND s.base_actual IS NOT NULL
+                  AND s.status IN ('passed','failed'))) AS paired_checked"""
+                if features.get("revision_comparison")
+                else ", NULL AS paired_checked"
+            )
             coverage = dict(
                 db.execute(
-                    """SELECT count(priority) AS planned, count(priority) FILTER(WHERE checked=1) AS checked,
+                    f"""SELECT count(priority) AS planned, count(priority) FILTER(WHERE checked=1) AS checked,
                           count(*) FILTER(WHERE priority IS NULL) AS additional
+                          {paired_count}
                    FROM scenario_coverage WHERE run_id=?""",
                     (review["run_id"],),
                 ).fetchone()

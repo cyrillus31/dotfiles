@@ -44,7 +44,7 @@ For a pinned Git change set `source` to the absolute repository directory. The s
 
 When `user_scenario` is on, the first finder traces one ordinary action. See `guide scenarios` for the three optional extensions. The second finder (the first at low effort) gets at most one question per matching pattern. The switches are `test_reload` for browser test reloads, `private_import` for Python private imports and `conditional_kwargs` for conditional keyword expansions. Reload checks also require `test_quality`. These single-line patterns can miss multiline constructs. Check the actual contract before reporting an issue. The scheduler stores each worker’s list of applied names as JSON in `brief_metrics.applied_signals`. Earlier rows have null. The plan returns detected patterns in `diff_signals`. It sends no patch text.
 
-Send unique repository-relative paths and one assignment per finder in the returned budget. Use the returned specialties in order. Map permitted families in `models` to available full IDs. A missing family uses the first supplied model. Omit the map for inherited settings and disclose the limitation. Select relevant enabled checks for each `initial-N` in `checks`. Use `guide CHECK_NAME` to read a single check.
+Send unique repository-relative paths and one assignment per finder in the returned budget. Use the returned specialties in order. Map permitted families in `models` to available full IDs. A missing family uses the first supplied model. Omit the map for inherited settings and disclose the limitation. If the returned budget has `fixed_model`, use it for every worker. The default high profile requests `gpt-6.2-sol` at high effort, including gap and correction workers. If that request fails, record the worker failure and report the gap. Set `high_sol_only: false` to use family selection at high. Select relevant enabled checks for each `initial-N` in `checks`. Use `guide CHECK_NAME` to read a single check.
 
 ```sh
 python3 -B scripts/workflow.py plan "$RUN_ID" <<'JSON'
@@ -59,11 +59,13 @@ Between these commands, launch only the returned jobs. Send each worker its own 
 
 ### Scenario evidence
 
+If start returns `revision_comparison: true`, read `guide compare` for the paired plan and result fields.
+
 With `behavior_inventory` on, scan changed and removed conditions before choosing one detailed trace. For example, a new field can change how an existing record is saved. Plan “save a record without the field” separately from “save a record with the field”. Check the caller-visible effect for each case. Preserve the technical review. This cue needs `user_scenario` and `scenario_review`.
 
 With `scenario_batching` on, a spare finder assigned an uncovered action can receive two more in `additional_scenarios`. The scheduler keeps explicit priorities and stops at a technical gap or an extra name over 160 characters. It never adds workers. Only recorded evidence counts as coverage. Leave remaining gaps open. This needs scenario tracking and a spare discovery turn.
 
-1. Existing callers of `plan` must add `scenarios` or turn off `scenario_coverage`. With tracking on, send `plan` a ranked list such as `{"scenarios":["rename an existing item","cancel an edit"]}` alongside assignments. Use `[]` only if no material actions apply. Keep these names and predicted failures out of initial assignments. Give the first finder a goal and entry point. Preserve technical assignments.
+1. Include `scenarios` when `scenario_coverage` is on. When paired comparison is unavailable or off, send a ranked list such as `{"scenarios":["rename an existing item","cancel an edit"]}` alongside assignments. Use `[]` only if no material actions apply. Keep predicted failures out of assignments. Give the first finder a goal and entry point. Preserve technical assignments.
 2. With `user_scenario` on, `independent_scenarios` asks the first finder to choose an action from the caller’s perspective. The `scenario_review` switch replaces the generic trace with concrete initial values and checks which values must stay unchanged. For a service, use the calling program as the actor. With `user_scenario` off, both prompts are off. Coverage recording works independently. With `user_scenario` and `scenario_review` on, `single_change_scenario` asks the finder to vary one input or condition. For example, rename a blue item and check its color before selecting blue again. This applies to the initial trace and uncovered actions within the same budget. For the 0.7.1 worker prompts and scheduling, turn off `behavior_inventory` and `scenario_batching`. Also turn off `single_change_scenario` for the 0.7.0 worker prompts. For 0.6.0, also disable `independent_scenarios`, `scenario_review` and `scenario_coverage`.
 3. With tracking on, map equivalent descriptions to the same planned name before submission. Match the starting conditions, action and expected outcome. The recorder compares names literally. Give unrelated actions fresh names. Send the rows under that finder’s `scenarios` in `submit`. Keep states small and omit sensitive data.
 
@@ -74,6 +76,29 @@ With `scenario_batching` on, a spare finder assigned an uncovered action can rec
 Compare the same observable fields and units. Use `passed` for equal JSON objects. Object key order does not matter. Array order does. Use `failed` for a mismatch and supply the same finder’s candidate `defect_id`. It still needs verification. Use `blocked` when evidence is missing. Explain why in `evidence` and omit `actual` if unknown. Give each finder at most one row per name.
 
 Python appends `scenario_gaps` after explicit ranked gaps. Put a missing action first in `next.gaps` to prioritize it. The scheduler can assign it only within spare discovery turns. Unchecked or blocked actions require a partial review until a finder supplies a trace. In `stats PROJECT`, `scenario_coverage` counts unique planned and checked actions. Additional actions stay separate. Zero planned actions means no ratio. An additional blocked action can still prevent completion. Check `scenario_gaps` for its name. Review individual attempts via `export`.
+
+### Compare pinned revisions
+
+`revision_comparison` requires `scenario_coverage` and full Git commit IDs for base and head. A review of uncommitted changes with `local_diff_hash` uses regular scenario evidence. Disclose this limit. Set `revision_comparison: false` to use the name-only plan and original dispatch. The worker limits stay fixed.
+
+Send `scenarios` in priority order with one object per case. Each object has `scenario`, `initial_state` and `action`. Use small, non-sensitive values and a specific caller action. The scheduler sends one case to each initial finder in rank order alongside their specialty. Remaining and blocked cases can go to the gap wave. A verifier receives the starting state and action for each distinct case linked to a claim. The verifier checks these inputs independently.
+
+```json
+{"scenario":"rename a blue item","initial_state":{"name":"draft","color":"blue"},"action":"rename to final"}
+```
+
+Start each revision from the same input and settings. Inspect the result after the same action. Use a code trace or an approved isolated check. Record the base result in `base_actual` and its evidence in `base_evidence`. Record the head result in `actual` and its evidence in `evidence`. Cite the relevant source location or observed check on each revision. Compare the same fields and use the same units. Record the expected head result in `expected`. A difference between revisions can be intentional. A head mismatch needs a candidate and independent verification. If the same failure occurs on base, check whether fixing it is in scope. If either result is unknown, mark the case `blocked` and give the reason.
+
+```json
+{
+  "scenario":"rename a blue item","initial_state":{"name":"draft","color":"blue"},"action":"rename to final",
+  "expected":{"name":"final","color":"blue"},"base_actual":{"name":"final","color":"blue"},
+  "actual":{"name":"final","color":"gray"},"status":"failed","defect_id":"d1",
+  "base_evidence":"items.py:15 preserves color","evidence":"items.py:17 replaces color with the default"
+}
+```
+
+The recorder requires the same initial state and action as the plan. It rejects a passed or failed case without both observations and evidence. A blocked case remains a gap. `stats PROJECT` reports `paired_checked` for planned cases checked on both revisions. `export RUN_ID` includes the case inputs and both observations.
 
 ### Coverage and reflection
 
@@ -115,6 +140,8 @@ JSON
 ### Context measurements
 
 - **Measurements.** Record the harness version on a coordinator pass when known. On return include `provider`, `actual_model`, `model_version`, `actual_effort`, `access` (api, subscription, other), `tool_calls`, `duration_seconds`, `cost_usd`, `compactions`, `context_limit_tokens`, and `output_tokens` when observed. Use null or omit unknown values. If all input counts are known, supply `input_tokens_by_call`. The recorder computes `peak_input_tokens` (9,000 above) and `total_input_tokens` (19,000). If only totals are available, set those directly. Context capacity and actual input are separate measurements.
+
+`passes.requested_model` stores the ID in the dispatch request. Use harness or provider metadata for `results.actual_model` and `results.model_version`. The latter is the exact revision or snapshot ID when reported. A request for `gpt-6.2-sol` alone leaves both result fields null. A worker's statement about its identity is insufficient. `stats PROJECT` groups `passes` by requested model, reported model and reported version. Join `worker_models` to `rounds` by `run_id` to compare outcomes by worker configuration. That records which workers took part in the run. It cannot isolate the effect of one model.
 
 The `brief_metrics` export records UTF-8 bytes per generated worker prompt. With a local `tiktoken` installation and cached `o200k_base` vocabulary, Python also counts `instruction_tokens` for fixed and selected instructions and `brief_tokens` for the entire generated prompt, including review data. Missing counts stay null. The scheduler does not download a vocabulary. These counts exclude system messages, code reads, tool responses and any text supplied separately. Compare them with the observed peak input per call.
 

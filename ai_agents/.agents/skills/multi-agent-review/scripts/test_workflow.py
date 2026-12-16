@@ -241,6 +241,7 @@ class WorkflowTests(unittest.TestCase):
                 "run_id": self.run_id,
                 "planned": 1,
                 "checked": 1,
+                "paired_checked": 0,
                 "additional": 1,
                 "gaps": 0,
             },
@@ -258,6 +259,156 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("initial_state", gap["dispatch"][0]["prompt"])
         self.assertNotIn("ordinary action", gap["dispatch"][0]["prompt"])
         self.assertEqual(gap["scenario_gaps"], ["open list"])
+
+    def test_paired_cases_use_initial_workers_and_recheck_a_blocked_case(self):
+        info = self.start(base_sha="a" * 40, head_sha="b" * 40)
+        self.assertTrue(info["revision_comparison"])
+        rename = {
+            "scenario": "rename a blue item",
+            "initial_state": {"name": "draft", "color": "blue"},
+            "action": "rename to final",
+        }
+        cancel = {
+            **rename,
+            "scenario": "cancel a rename",
+            "action": "cancel edit",
+        }
+        plan = self.call(
+            "plan",
+            {
+                "assignments": ["caller behavior", "technical risks"],
+                "scenarios": [rename, cancel],
+            },
+        )
+        first, second = plan["dispatch"]
+        self.assertEqual(first["scenario_cases"], [rename])
+        self.assertEqual(second["scenario_cases"], [cancel])
+        self.assertNotIn(cancel["action"], first["prompt"])
+        self.assertNotIn(rename["action"], second["prompt"])
+        self.assertIn("technical risks", second["prompt"])
+        self.assertIn(briefs.SIGNALS["behavior_inventory"], first["prompt"])
+        self.assertIn(briefs.SIGNALS["single_change_scenario"], first["prompt"])
+        self.assertIn(briefs.SIGNALS["independent_scenarios"], first["prompt"])
+        self.assertIn(
+            "same initial state and action on base and head", second["prompt"]
+        )
+        claim = {
+            "defect_id": "d1",
+            "location": "items.py:17",
+            "claim": "rename resets color",
+        }
+        initial = {
+            **rename,
+            "expected": {"name": "final", "color": "blue"},
+            "actual": {"name": "final", "color": "gray"},
+            "status": "failed",
+            "defect_id": "d1",
+            "evidence": "items.py:17 replaces color with the default",
+        }
+        paired = {
+            **initial,
+            "base_actual": {"name": "final", "color": "blue"},
+            "base_evidence": "items.py:15 preserves color",
+        }
+        for evidence, error in (
+            ({**initial, "base_evidence": paired["base_evidence"]}, "base_actual"),
+            ({**paired, "action": "rename to other"}, "match the planned"),
+            ({**paired, "base_evidence": None}, "base_evidence"),
+            ({**paired, "base_actual": {"name": "final"}}, "same observation fields"),
+        ):
+            with (
+                self.subTest(evidence=evidence),
+                self.assertRaisesRegex(ValueError, error),
+            ):
+                self.call(
+                    "submit",
+                    [
+                        self.result(
+                            "initial-1", candidates=[claim], scenarios=[evidence]
+                        )
+                    ],
+                )
+            self.assertFalse(self.call("export")["results"])
+        blocked = {
+            **cancel,
+            "expected": {"name": "draft", "color": "blue"},
+            "status": "blocked",
+            "evidence": "Base cancel result is unknown",
+        }
+        coverage = self.call(
+            "submit",
+            [
+                self.result("initial-1", candidates=[claim], scenarios=[paired]),
+                self.result("initial-2", scenarios=[blocked]),
+            ],
+        )
+        self.assertEqual(coverage["scenario_gaps"], [cancel["scenario"]])
+        gap = self.call("next")["dispatch"][0]
+        self.assertEqual(gap["scenario_cases"], [cancel])
+        recheck = {
+            **blocked,
+            "base_actual": blocked["expected"],
+            "base_evidence": "items.py:14 leaves the item unchanged",
+            "actual": blocked["expected"],
+            "evidence": "items.py:14 leaves the item unchanged",
+            "status": "passed",
+        }
+        other_color = {
+            **paired,
+            "scenario": "rename a green item",
+            "initial_state": {"name": "draft", "color": "green"},
+            "expected": {"name": "final", "color": "green"},
+            "base_actual": {"name": "final", "color": "green"},
+        }
+        verify = self.call(
+            "submit",
+            [
+                self.result(
+                    gap["pass_id"], candidates=[claim], scenarios=[recheck, other_color]
+                )
+            ],
+        )
+        self.assertFalse(verify["scenario_gaps"])
+        verifier = verify["dispatch"][0]["prompt"]
+        self.assertIn(rename["action"], verifier)
+        self.assertIn('"color":"green"', verifier)
+        self.assertNotIn(paired["base_evidence"], verifier)
+        self.assertNotIn("gray", verifier)
+        export = self.call("export")
+        self.assertEqual(export["scenario_cases"], [rename, cancel])
+        checks = {
+            row["scenario"]: row
+            for row in export["scenario_checks"]
+            if row["status"] != "blocked"
+        }
+        self.assertEqual(
+            checks[rename["scenario"]]["base_actual"], paired["base_actual"]
+        )
+        stats = workflow.run("stats", "example/change", {})["scenario_coverage"][0]
+        self.assertEqual(
+            (stats["planned"], stats["checked"], stats["paired_checked"]), (2, 2, 2)
+        )
+
+    def test_paired_cases_fall_back_for_dirty_snapshots_or_explicit_opt_out(self):
+        for settings, refs in (
+            ("revision_comparison: false", {}),
+            ("", {"local_diff_hash": "working-tree"}),
+        ):
+            with self.subTest(settings=settings, refs=refs):
+                info = self.start(
+                    level="low",
+                    settings=settings,
+                    base_sha="a" * 40,
+                    head_sha="b" * 40,
+                    **refs,
+                )
+                self.assertFalse(info.get("revision_comparison"))
+                plan = self.call(
+                    "plan",
+                    {"assignments": ["review"], "scenarios": ["cancel a rename"]},
+                )
+                self.assertNotIn("scenario_cases", plan["dispatch"][0])
+                self.assertNotIn("base_actual", plan["dispatch"][0]["prompt"])
 
     def test_batch_assigns_uncovered_actions_without_granting_coverage(self):
         actions = ["change color", "clear color", "restore color", "reopen"]
@@ -778,6 +929,7 @@ class WorkflowTests(unittest.TestCase):
                 "single_change_scenario",
                 "behavior_inventory",
                 "scenario_coverage",
+                "revision_comparison",
             ],
         )
         self.assertEqual(json.loads(metrics[1]["applied_signals"]), sorted(patterns))

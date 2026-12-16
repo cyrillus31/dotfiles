@@ -6,6 +6,7 @@ specialized_finders: true       # Assign a different specialty to each finder.
 isolated_assignments: true     # Hide other assignments in the same wave.
 multiple_finders: true         # Use the full initial finder count for this level.
 model_diversity: true          # Use the preferred model family for each role.
+high_sol_only: true            # Pin every high-profile worker to GPT-6.2 Sol.
 end_to_end_trace: true         # Trace writes through downstream readers.
 test_quality: true             # Check whether tests detect broken behavior.
 concurrency: true              # Check interruption and operation order.
@@ -19,6 +20,7 @@ scenario_batching: true      # Give spare scenario reviewers up to three uncover
 single_change_scenario: true # Vary one input and check the result before any corrective action.
 independent_scenarios: true   # Derive an action independently before inspecting implementation.
 scenario_coverage: true       # Record evidence and route uncovered actions to spare turns.
+revision_comparison: true     # Assign concrete cases and require evidence from both pinned revisions.
 test_reload: true             # Check new browser test reloads for hidden failures.
 private_import: true          # Check new Python imports of private helpers.
 conditional_kwargs: true      # Check conditional keyword arguments against the callee.

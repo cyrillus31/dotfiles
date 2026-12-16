@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS candidates (
 
 CREATE TABLE IF NOT EXISTS scenario_plans (
   run_id TEXT REFERENCES runs, scenario TEXT NOT NULL, priority INTEGER NOT NULL,
+  case_input TEXT CHECK(case_input IS NULL OR json_valid(case_input)),
   PRIMARY KEY(run_id,scenario)
 ) STRICT;
 
@@ -73,6 +74,8 @@ CREATE TABLE IF NOT EXISTS scenario_checks (
   initial_state TEXT NOT NULL CHECK(json_valid(initial_state)),
   expected TEXT NOT NULL CHECK(json_valid(expected)),
   actual TEXT CHECK(actual IS NULL OR json_valid(actual)),
+  base_actual TEXT CHECK(base_actual IS NULL OR json_valid(base_actual)),
+  base_evidence TEXT,
   status TEXT NOT NULL CHECK(status IN ('passed','failed','blocked')),
   evidence TEXT NOT NULL, defect_id TEXT,
   CHECK(status='blocked' OR actual IS NOT NULL),

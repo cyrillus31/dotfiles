@@ -87,16 +87,19 @@ test('Python scheduler reserves four finders, at most two gaps and both verifier
   const plan = { assignments: ['outcome', 'callers', 'recovery', 'end-to-end'], models: { sol: 's', astra: 'a' } }
   assert.throws(() => record(id, turns[0]), /Reserve workers/)
   const initial = call('plan', id, plan)
-  assert.deepEqual(initial.dispatch.map((job) => job.model), ['s', 'a', 's', 'a'])
+  const sol = (jobs) => assert.ok(jobs.every(({ model, effort }) => model === 'gpt-6.2-sol' && effort === 'high'))
+  sol(initial.dispatch)
   assert.deepEqual(call('plan', id, plan).dispatch, [])
   complete(initial)
   assert.throws(() => call('next', id, { gaps: [] }), /phase/)
   assert.equal(call('reflect', id).flexible_turns, 2)
   const gap = call('next', id, { gaps: ['upgrade', 'legacy', 'cache'] })
+  sol(gap.dispatch)
   assert.deepEqual(gap.dispatch.map((job) => job.assignment), ['upgrade', 'legacy'])
   complete(gap)
   record(id, { ...candidate, pass_id: 'gap-1' })
   const verification = call('next', id, { gaps: [] })
+  sol(verification.dispatch)
   assert.deepEqual(verification.dispatch.map((job) => job.role), ['verifier', 'verifier'])
   complete(verification)
   assert.throws(() => call('next', id, { corrections: ['retry'] }), /exhausted/)
@@ -107,6 +110,43 @@ test('Python scheduler reserves four finders, at most two gaps and both verifier
   assert.equal(finish(id, { uncovered_areas: [] }).turns, 8)
   assert.equal(call('reflect', id).project_lessons[0].kind, 'late')
   assert.equal(dump(id).passes.length, 8)
+})
+
+test('high model pin includes corrections and can be disabled per review', (t) => {
+  const { call, start, record, directory } = fixture(t)
+  const plan = { assignments: ['outcome', 'callers', 'recovery', 'end-to-end'], models: { sol: 's', astra: 'a' } }
+  const { run_id: id } = start('mr:correction', { mode: 'standard', level: 'high' })
+  const complete = (batch) => record(id, ...batch.dispatch.map(({ pass_id }) => result(pass_id, pass_id)))
+  complete(call('plan', id, plan))
+  call('reflect', id)
+  complete(call('next', id, {}))
+  const correction = call('next', id, { corrections: ['repeat without a cache'] })
+  assert.equal(correction.dispatch[0].model, 'gpt-6.2-sol')
+  configure(directory, 'high_sol_only: false')
+  const alternate = start('mr:alternate', { mode: 'standard', level: 'high' })
+  assert.deepEqual(call('plan', alternate.run_id, plan).dispatch.map(({ model }) => model), ['s', 'a', 's', 'a'])
+})
+
+test('model statistics preserve reported versions and unknown values separately', (t) => {
+  const { start, record, stats } = fixture(t)
+  const { run_id: id } = start('mr:model-versions')
+  for (const [index, observed] of [
+    [1, { provider: 'example', actual_model: 'model-family', model_version: 'build-1' }],
+    [2, { provider: 'example', actual_model: 'model-family', model_version: 'build-2' }],
+    [3, {}],
+  ]) {
+    const passId = `f${index}`
+    record(id, pass(passId, 'finder'), { ...result(passId, passId), ...observed })
+  }
+  const modelRows = (rows) => rows.map(({ requested_model, actual_model, model_version, turns }) =>
+    [requested_model, actual_model, model_version, turns])
+  const report = stats()
+  const expected = [['example', null, null, 1], ['example', 'model-family', 'build-1', 1],
+    ['example', 'model-family', 'build-2', 1]]
+  assert.deepEqual(modelRows(report.passes).sort(), expected.sort())
+  assert.equal(report.worker_models.length, 3)
+  assert.ok(report.worker_models.every(({ run_id }) => run_id === id))
+  assert.deepEqual(modelRows(report.worker_models).sort(), expected)
 })
 
 test('deployment risks stay assigned or recorded as gaps when no turns remain', (t) => {
@@ -156,6 +196,7 @@ specialized_finders: false
 multiple_finders: false
 second_verifier: false
 model_diversity: false
+high_sol_only: false
 gap_discovery: false
 dedicated_checks: false
 corrections: false

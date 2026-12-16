@@ -191,11 +191,32 @@ function record(review, events) {
       for (const key of ['scenario', 'action', 'evidence'])
         requireValue(typeof row[key] === 'string' && row[key].trim(), 'Missing scenario field: ' + key)
       requireValue(row.scenario === row.scenario.trim(), 'Trim scenario names')
-      for (const key of ['initial_state', 'expected', 'actual']) {
-        if (key === 'actual' && row.status === 'blocked' && row[key] == null) continue
+      const paired = review.features.revision_comparison && !review.local_diff_hash &&
+        [review.base_sha, review.head_sha].every((sha) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha))
+      const plan = one('SELECT case_input FROM scenario_plans WHERE run_id=? AND scenario=?', id, row.scenario)
+      if (plan?.case_input) {
+        const planned = JSON.parse(plan.case_input)
+        requireValue(row.action === planned.action && isDeepStrictEqual(row.initial_state, planned.initial_state),
+          'Scenario input must match the planned initial state and action')
+      }
+      if (paired) {
+        if (row.status !== 'blocked' || row.base_actual != null) {
+          requireValue(typeof row.base_evidence === 'string' && row.base_evidence.trim(),
+            'Supply base_evidence for the base result')
+        }
+      } else {
+        requireValue(row.base_actual == null && row.base_evidence == null, 'Revision comparison unavailable')
+      }
+      const stateKeys = ['initial_state', 'expected', 'actual', ...(paired ? ['base_actual'] : [])]
+      for (const key of stateKeys) {
+        if (['actual', 'base_actual'].includes(key) && row.status === 'blocked' && row[key] == null) continue
         const value = row[key]
         requireValue(value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length,
           'Supply a nonempty scenario object: ' + key)
+        if (paired && ['actual', 'base_actual'].includes(key)) {
+          requireValue(isDeepStrictEqual(Object.keys(JSON.parse(row.expected)).sort(), Object.keys(value).sort()),
+            'Use the same observation fields for expected, base and head results')
+        }
         row[key] = JSON.stringify(value)
       }
       if (row.status !== 'blocked')
@@ -404,6 +425,9 @@ function stats(project) {
     scenario_coverage: query(`SELECT r.run_id,
       count(c.priority) AS planned,
       count(c.priority) FILTER(WHERE c.checked=1) AS checked,
+      count(c.priority) FILTER(WHERE EXISTS (SELECT 1 FROM scenario_checks s
+        WHERE s.run_id=c.run_id AND s.scenario=c.scenario AND s.base_actual IS NOT NULL
+        AND s.status IN ('passed','failed'))) AS paired_checked,
       count(c.scenario) FILTER(WHERE c.priority IS NULL) AS additional,
       count(c.scenario) FILTER(WHERE c.checked=0) AS gaps
       FROM runs r JOIN workflow USING(run_id) LEFT JOIN scenario_coverage c USING(run_id)
@@ -458,7 +482,8 @@ function stats(project) {
     questions: query(`SELECT kind,category,blocking,count(*) AS raised,count(*)-count(answer) AS open
       FROM questions JOIN runs USING(run_id) LEFT JOIN resolutions USING(run_id,question_id)
       WHERE project=? GROUP BY kind,category,blocking`),
-    passes: query(`SELECT level,role,context_mode,actual_model,actual_effort,results.status,count(*) AS turns,
+    passes: query(`SELECT level,role,context_mode,requested_model,provider,actual_model,model_version,
+      actual_effort,results.status,count(*) AS turns,
       count(total_input_tokens) AS measured_inputs,avg(total_input_tokens) AS mean_input_tokens,
       avg(instruction_tokens) AS mean_instruction_tokens,avg(brief_tokens) AS mean_brief_tokens,
       avg(brief_bytes) AS mean_brief_bytes,
@@ -466,7 +491,14 @@ function stats(project) {
       avg(duration_seconds) AS mean_seconds,avg(cost_usd) AS mean_cost_usd
       FROM passes JOIN runs USING(run_id) LEFT JOIN results USING(run_id,pass_id)
       LEFT JOIN brief_metrics USING(run_id,pass_id)
-      WHERE project=? GROUP BY level,role,context_mode,actual_model,actual_effort,results.status`),
+      WHERE project=? GROUP BY level,role,context_mode,requested_model,provider,actual_model,model_version,
+      actual_effort,results.status`),
+    worker_models: query(`SELECT p.run_id,role,requested_model,requested_effort,provider,
+      actual_model,model_version,actual_effort,results.status,count(*) AS turns
+      FROM passes p JOIN runs USING(run_id) LEFT JOIN results USING(run_id,pass_id)
+      WHERE project=? AND role<>'coordinator'
+      GROUP BY p.run_id,role,requested_model,requested_effort,provider,actual_model,model_version,
+      actual_effort,results.status ORDER BY p.run_id,role,requested_model,model_version`),
     comparisons: query(`SELECT level,reviewer,model,count(*) AS compared,sum(miss_count>0) AS with_misses,
       sum(miss_count) AS misses,avg(miss_count>0) AS fraction_with_misses
       FROM comparisons JOIN runs USING(run_id) WHERE project=? AND comparable=1
@@ -509,9 +541,12 @@ function execute() {
     output[table] = all('SELECT * FROM ' + table + ' WHERE run_id=?', id)
   if (review.features?.scenario_coverage) {
     output.scenario_gaps = scenarioGaps()
-    output.scenarios = all('SELECT scenario FROM scenario_plans WHERE run_id=? ORDER BY priority', id).map(row => row.scenario)
+    const plan = all('SELECT scenario,case_input FROM scenario_plans WHERE run_id=? ORDER BY priority', id)
+    output.scenarios = plan.map(row => row.scenario)
+    output.scenario_cases = plan.filter(({ case_input }) => case_input != null)
+      .map(({ scenario, case_input }) => ({ scenario, ...JSON.parse(case_input) }))
     for (const item of output.scenario_checks)
-      for (const key of ['initial_state', 'expected', 'actual']) item[key] = JSON.parse(item[key])
+      for (const key of ['initial_state', 'expected', 'actual', 'base_actual']) item[key] = JSON.parse(item[key])
   }
   for (const r of output.results) r.input_tokens_by_call = JSON.parse(r.input_tokens_by_call)
   return output
@@ -524,6 +559,7 @@ try {
     ['findings', 'scope_status'], ['passes', 'context_mode'],
     ['runs', 'skill_version'], ['runs', 'uncovered_areas'], ['passes', 'discovery_wave'],
     ['runs', 'features'], ['runs', 'worker_budget'], ['brief_metrics', 'applied_signals'],
+    ['scenario_plans', 'case_input'], ['scenario_checks', 'base_actual'], ['scenario_checks', 'base_evidence'],
   ]) {
     const columns = all('PRAGMA table_info(' + table + ')')
     if (columns.length && !columns.some((column) => column.name === field)) {

@@ -24,6 +24,7 @@ SWITCHES = set(CHECKS) | {
     "single_change_scenario",
     "independent_scenarios",
     "scenario_coverage",
+    "revision_comparison",
     "test_reload",
     "private_import",
     "conditional_kwargs",
@@ -32,6 +33,7 @@ SWITCHES = set(CHECKS) | {
     "isolated_assignments",
     "multiple_finders",
     "model_diversity",
+    "high_sol_only",
     "project_notes",
     "recurring_focus",
     "project_history",
@@ -77,6 +79,8 @@ def settings(defaults, override=None):
 
 def budget_for(level, flags):
     budget = json.loads((ROOT / "scripts/budgets.json").read_text())[level]
+    if level == "high" and flags.get("high_sol_only"):
+        budget["fixed_model"] = "gpt-6.2-sol"
     # Disabling a worker must not turn its reserved slot into an extra search.
     spare = budget["turns"] - len(budget["finders"]) - len(budget["verifiers"])
     if not flags.get("multiple_finders", True):
