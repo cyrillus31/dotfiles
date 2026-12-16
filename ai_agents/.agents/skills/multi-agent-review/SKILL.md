@@ -1,7 +1,7 @@
 ---
 name: multi-agent-review
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 description: Run a read-only multi-agent review of a merge request, branch, or local diff. Use for independent discovery, verification, project-specific lessons, review statistics and follow-up decisions. For combined review and fix requests, use this skill only for the review. Skip implementation-only and ordinary single-reviewer requests.
 ---
 
@@ -56,7 +56,14 @@ Adapt [Google's Elephant and Goldfish model](https://github.com/google/elephant-
 
 The coordinator reads the changed file list across all related repositories. Trace the requested outcome from entry points through writes to downstream readers. Identify what must still work, including existing data and ordinary operations the feature shares. Rank failure scenarios by impact and likelihood. Keep a short working list of **area → failure scenario → assigned finder → evidence or gap**.
 
-Assign different parts of the feature as well as different specialties. For example, when changing a coupon limit, check checkout totals, refunds and existing orders. Four perspectives on the checkout button alone leave the other paths unchecked. Combine related areas for small changes. Adapt these assignments to the actual risks.
+Check these deployment risks only when relevant to the change.
+
+1. **Migration order** — Can each reader and writer run before, during and after the migration?
+2. **Rollback** — Can the previous version use the state the new version wrote?
+3. **Mixed versions** — Can old and new instances exchange data while both serve requests?
+4. **Effective production settings** — Which values apply after defaults, overrides and feature flags? Record missing evidence.
+
+Assign each material risk to a finder in `plan` or record it as a coverage gap. Combine related risks within the budget. Recheck assignments against returned evidence. Send open gaps to `next`. List remaining risks in `uncovered_areas`, explain them in `gaps` and finish as `partial`.
 
 | Level | One assignment per finder |
 |---|---|

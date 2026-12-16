@@ -108,6 +108,25 @@ test('Python scheduler reserves four finders, at most two gaps and both verifier
   assert.equal(dump(id).passes.length, 8)
 })
 
+test('deployment risks stay assigned or recorded as gaps when no turns remain', (t) => {
+  const { call, start, record, finish, dump } = fixture(t)
+  const { run_id: id } = start('mr:rollout', { mode: 'standard' })
+  const assignment = 'Check migration order, mixed versions and rollback after a new write'
+  const uncovered_areas = ['Effective production settings']
+  const plan = call('plan', id, { assignments: [assignment] })
+  assert.equal(plan.dispatch[0].assignment, assignment)
+  record(id, result('initial-1', 'reader'))
+  call('reflect', id)
+  assert.equal(call('next', id, { gaps: uncovered_areas }).phase, 'verify')
+  record(id, result('verify-1', 'verifier'))
+  call('next', id, {})
+  assert.throws(() => finish(id, { uncovered_areas }), /Uncovered areas/)
+  finish(id, { status: 'partial', gaps: 'Production overrides unavailable', uncovered_areas })
+  const review = dump(id)
+  assert.equal(review.status, 'partial')
+  assert.deepEqual(review.uncovered_areas, uncovered_areas)
+})
+
 test('component overlap outranks recency and one spare turn checks one claim', (t) => {
   const { start, call, record, finish, dump } = fixture(t)
   for (const path of ['maps/reader.py', 'maps/writer.py', 'cart/reader.py']) {
