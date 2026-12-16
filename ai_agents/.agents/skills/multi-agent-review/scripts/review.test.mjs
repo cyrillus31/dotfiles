@@ -405,6 +405,18 @@ test('medium and high require all roles and accept bounded corrections', (t) => 
   }
 })
 
+test('the installed release and exact rules are pinned when a review starts', (t) => {
+  const { start, stats, dump, finish } = fixture(t)
+  const run = start('mr:version', { mode: 'blind' })
+  assert.match(run.skill_version, /^\d+\.\d+\.\d+$/)
+  const review = dump(run.run_id)
+  assert.equal(review.skill_version, run.skill_version)
+  assert.match(review.rules_revision, /^[0-9a-f]{64}$/)
+  assert.equal(stats().rounds[0].skill_version, run.skill_version)
+  assert.throws(() => start('mr:override', { skill_version: '9.9.9' }), /Unexpected start field/)
+  assert.throws(() => finish(run.run_id, { status: 'failed', gaps: 'stopped', skill_version: '9.9.9' }), /pinned/)
+})
+
 test('a review started before migration can finish without invented scope or context', (t) => {
   const { start, record, finish, dump, stats, directory } = fixture(t)
   const { run_id: id } = start('mr:legacy')
@@ -412,6 +424,7 @@ test('a review started before migration can finish without invented scope or con
   const db = new DatabaseSync(join(directory, 'multi-agent-review', 'reviews.sqlite3'))
   db.exec(`UPDATE runs SET schema='mr_review_v1';
     DROP VIEW recurring;
+    ALTER TABLE runs DROP COLUMN skill_version;
     ALTER TABLE runs DROP COLUMN uncovered_areas;
     ALTER TABLE passes DROP COLUMN discovery_wave;
     ALTER TABLE findings DROP COLUMN scope_status;
@@ -419,6 +432,7 @@ test('a review started before migration can finish without invented scope or con
   db.close()
   record(id, { ...finding, scope_status: undefined })
   finish(id)
+  assert.equal(dump(id).skill_version, null)
   assert.equal(dump(id).passes[0].context_mode, null)
   assert.equal(stats().rounds[0].out_of_scope, null)
   assert.equal(stats().rounds[0].confirmed, 1)

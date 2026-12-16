@@ -4,6 +4,7 @@
 
 | Review metadata | Value |
 |---|---|
+| First numbered release | [0.1.0](#release-history) · pilot |
 | Audience | Engineering leads and maintainers |
 | Sources checked | 2026-12-16. Repository links below identify the revisions examined. |
 | Unit of work | One read-only review of a fixed change and its requirements |
@@ -39,6 +40,12 @@
 | Prefer the same file, then directory, then repository in [history.py](../scripts/history.py). Hide history during blind tests. | A nearby past failure can suggest a check. It cannot confirm a current defect. | Compare standard reviews with and without those hints on unseen cases. Blind replay alone cannot measure this feature. |
 | Review only. Keep product decisions open and separate optional work. | The author controls scope and changes. | Require explicit team authorization before changing the review boundary. |
 | At least three paired trials and a conservative [regression rule](benchmark.md). | Catch obvious losses while the case set is small. | Revisit thresholds after measuring variation between repeated runs of the same version. |
+
+## Release history
+
+**0.1.0** — First numbered pilot. Includes bounded discovery, independent checks, project history and paired replay. Earlier runs retain their original rules hash and have no release number.
+
+For each release, set `metadata.version` in [SKILL.md](../SKILL.md) and add a short entry here. Use `major.minor.patch`. Increase the major number for incompatible interfaces, minor for new review behavior and patch for compatible corrections. Tag the tested commit as `multi-agent-review-vX.Y.Z`. A version identifies a release. The rules hash distinguishes local edits within a release.
 
 **Maintenance rule.** When the design changes, update the affected row, its source and its test in the same change. Record the check date. For a measured claim, include both skill revisions, case count, trial count, model settings and unresolved judgments. Keep private examples and review records outside this repository.
 

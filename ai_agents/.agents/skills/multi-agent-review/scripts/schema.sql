@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS runs (
   started_at TEXT DEFAULT CURRENT_TIMESTAMP, finished_at TEXT, focus TEXT, focus_count INTEGER,
   scope TEXT NOT NULL, issue_key TEXT, mr_iid INTEGER, diff_version_id INTEGER, base_sha TEXT, head_sha TEXT,
   target_sha TEXT, merged_tree TEXT, tested_sha TEXT, pipeline_id INTEGER, local_diff_hash TEXT,
-  files_changed INTEGER, additions INTEGER, deletions INTEGER, rules_revision TEXT NOT NULL,
+  files_changed INTEGER, additions INTEGER, deletions INTEGER, rules_revision TEXT NOT NULL, skill_version TEXT,
   prior_findings_seen INTEGER CHECK(prior_findings_seen IN (0,1)),
   status TEXT DEFAULT 'running' CHECK(status IN ('running','complete','partial','failed')),
   stale INTEGER CHECK(stale IN (0,1)), coverage TEXT, gaps TEXT, uncovered_areas TEXT,

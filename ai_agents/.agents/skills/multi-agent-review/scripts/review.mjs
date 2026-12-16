@@ -124,7 +124,11 @@ function start({ mode, ...row }) {
     project,
   )
   const revision = createHash('sha256')
-  for (const file of ['../SKILL.md', '../references/review-record.md', 'review.mjs', 'schema.sql',
+  const instructions = readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8')
+  const skill_version = instructions.split('\n---\n', 1)[0].match(/^  version: "(\d+\.\d+\.\d+)"$/m)?.[1]
+  requireValue(skill_version, 'Expected metadata.version in SKILL.md')
+  revision.update(instructions)
+  for (const file of ['../references/review-record.md', 'review.mjs', 'schema.sql',
     'budgets.json', 'workflow.py', 'history.py'])
     revision.update(readFileSync(new URL(file, import.meta.url)))
   const run_id = randomUUID()
@@ -137,15 +141,16 @@ function start({ mode, ...row }) {
     round,
     focus,
     focus_count,
+    skill_version,
     rules_revision: revision.digest('hex'),
     status: 'running',
     stale: null,
     finished_at: null,
   })
   if (mode !== undefined) insert('workflow', { run_id, mode })
-  if (mode === 'blind') return { run_id, round, mode }
-  if (mode === 'standard') return { run_id, round, mode, ...projectNotes(project) }
-  return { run_id, round, focus, focus_count, ...projectNotes(project) }
+  if (mode === 'blind') return { run_id, round, mode, skill_version }
+  if (mode === 'standard') return { run_id, round, mode, skill_version, ...projectNotes(project) }
+  return { run_id, round, skill_version, focus, focus_count, ...projectNotes(project) }
 }
 
 function record(review, events) {
@@ -337,7 +342,7 @@ function stats(project) {
     runs: query(
       'SELECT level,status,stale,count(*) AS rounds FROM runs WHERE project=? GROUP BY level,status,stale',
     ),
-    rounds: query(`SELECT run_id,subject,round,level,status,stale,started_at,focus,focus_count,
+    rounds: query(`SELECT run_id,subject,round,skill_version,rules_revision,level,status,stale,started_at,focus,focus_count,
       (SELECT count(*) FROM candidates c WHERE c.run_id=r.run_id) AS candidates,
       (SELECT count(DISTINCT defect_id) FROM candidates c WHERE c.run_id=r.run_id) AS unique_claims,
       (SELECT count(*) FROM findings f WHERE f.run_id=r.run_id AND verdict='confirmed'
@@ -424,7 +429,7 @@ try {
   // Preserve legacy verdicts without guessing whether the user authorized a fix.
   for (const [table, field] of [
     ['findings', 'scope_status'], ['passes', 'context_mode'],
-    ['runs', 'uncovered_areas'], ['passes', 'discovery_wave'],
+    ['runs', 'skill_version'], ['runs', 'uncovered_areas'], ['passes', 'discovery_wave'],
   ]) {
     const columns = all('PRAGMA table_info(' + table + ')')
     if (columns.length && !columns.some((column) => column.name === field)) {

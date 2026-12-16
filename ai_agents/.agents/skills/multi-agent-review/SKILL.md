@@ -1,5 +1,7 @@
 ---
 name: multi-agent-review
+metadata:
+  version: "0.1.0"
 description: Run a read-only multi-agent review of a merge request, branch, or local diff. Use for independent discovery, verification, project-specific lessons, review statistics and follow-up decisions. For combined review and fix requests, use this skill only for the review. Skip implementation-only and ordinary single-reviewer requests.
 ---
 
@@ -101,12 +103,12 @@ Recheck revisions or the local hash. Mark changed inputs stale. Use `partial` fo
 - **Decisions needed** — separate missing facts, product choices and production decisions. Explain what is blocked, who can answer and why the code cannot settle it.
 - **⚠️ OUT OF SCOPE — separate approval required** — tag each item `[OUT OF SCOPE]`. State the evidence, why it is outside the request, why you recommend it and “No change made.” Omit empty optional sections. Exclude extras from blockers, fixes, misses and re-review triggers.
 
-Include run ID, round, scope, revisions, focus, worker turns used/allowed, requested and observed models and effort, measured tokens, raw and unique counts, verdicts, corrections and gaps. Record later answers and human verdicts separately. Freeze your report before reading an external review. Compare only independent reviews of the same scope and code. Missing comparisons mean unmeasured.
+Include skill version, run ID, round, scope, revisions, focus, worker turns used/allowed, requested and observed models and effort, measured tokens, raw and unique counts, verdicts, corrections and gaps. Record later answers and human verdicts separately. Freeze your report before reading an external review. Compare only independent reviews of the same scope and code. Missing comparisons mean unmeasured.
 
 Report the areas checked, material gaps and new confirmed in-scope defects per discovery wave. Mark remaining material gaps `partial`. Report recall only when a comparable independent review exists. The review ends here.
 
 ## Maintain and evaluate this skill
 
-For design questions or changes to this skill, use the [evidence and decision record](references/evidence.md). Update it in the same change when a source, design choice, limit or evaluation rule changes. Link the source, distinguish local judgment and state what would change the decision. Keep private cases outside the skill.
+For design questions or changes to this skill, use the [evidence and decision record](references/evidence.md). Follow its release rules. Update it in the same change when a source, design choice, limit or evaluation rule changes. Link the source, distinguish local judgment and state what would change the decision. Keep private cases outside the skill.
 
 For regression tests, follow the [benchmark procedure](references/benchmark.md). Run offline checks first. Use paid replays only on request. Keep these maintenance documents and reference answers out of review briefs.

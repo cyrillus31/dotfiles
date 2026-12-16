@@ -137,6 +137,7 @@ def report(database, case, level):
             (review["run_id"],),
         ).fetchone()[0]
         return {
+            "skill_version": dict(review).get("skill_version"),
             "rules": review["rules_revision"],
             "worker_usd": costs,
             "workers": [dict(row) for row in workers],
