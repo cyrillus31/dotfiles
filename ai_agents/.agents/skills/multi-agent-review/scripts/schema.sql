@@ -63,6 +63,34 @@ CREATE TABLE IF NOT EXISTS candidates (
   FOREIGN KEY(run_id,pass_id) REFERENCES passes
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS scenario_plans (
+  run_id TEXT REFERENCES runs, scenario TEXT NOT NULL, priority INTEGER NOT NULL,
+  PRIMARY KEY(run_id,scenario)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS scenario_checks (
+  run_id TEXT, pass_id TEXT, scenario TEXT NOT NULL, action TEXT NOT NULL,
+  initial_state TEXT NOT NULL CHECK(json_valid(initial_state)),
+  expected TEXT NOT NULL CHECK(json_valid(expected)),
+  actual TEXT CHECK(actual IS NULL OR json_valid(actual)),
+  status TEXT NOT NULL CHECK(status IN ('passed','failed','blocked')),
+  evidence TEXT NOT NULL, defect_id TEXT,
+  CHECK(status='blocked' OR actual IS NOT NULL),
+  CHECK((status='failed')=(defect_id IS NOT NULL)),
+  PRIMARY KEY(run_id,pass_id,scenario),
+  FOREIGN KEY(run_id,pass_id) REFERENCES results
+) STRICT;
+
+CREATE VIEW IF NOT EXISTS scenario_coverage AS
+  WITH actions AS (
+    SELECT run_id,scenario FROM scenario_plans
+    UNION SELECT run_id,scenario FROM scenario_checks
+  )
+  SELECT a.run_id,a.scenario,p.priority,
+    EXISTS(SELECT 1 FROM scenario_checks c WHERE c.run_id=a.run_id
+      AND c.scenario=a.scenario AND c.status IN ('passed','failed')) AS checked
+  FROM actions a LEFT JOIN scenario_plans p USING(run_id,scenario);
+
 CREATE TABLE IF NOT EXISTS checks (
   run_id TEXT, defect_id TEXT, pass_id TEXT, method TEXT NOT NULL,
   verdict TEXT NOT NULL CHECK(verdict IN ('confirmed','rejected','unknown')),

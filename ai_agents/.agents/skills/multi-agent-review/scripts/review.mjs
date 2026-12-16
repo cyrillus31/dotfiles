@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { DatabaseSync } from 'node:sqlite'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -18,7 +19,7 @@ const all = (sql, ...args) => db.prepare(sql).all(...args)
 const one = (sql, ...args) => db.prepare(sql).get(...args)
 const run = (sql, ...args) => db.prepare(sql).run(...args)
 const input = () => JSON.parse(readFileSync(0, 'utf8'))
-const primary = ['passes', 'results', 'candidates', 'checks', 'findings', 'verdict_resolutions', 'questions']
+const primary = ['passes', 'results', 'candidates', 'scenario_checks', 'checks', 'findings', 'verdict_resolutions', 'questions']
 const later = ['resolutions', 'feedback', 'comparisons', 'misses']
 const categories = [
   'contract',
@@ -181,6 +182,29 @@ function record(review, events) {
       requireValue(row.role === 'coordinator', 'Reserve workers through workflow.py')
     if (workflow && table === 'findings')
       requireValue(workflow.phase === 'decide', 'Finish scheduled verification first')
+    if (table === 'scenario_checks') {
+      requireValue(review.features?.scenario_coverage && workflow &&
+        ['initial', 'gap'].includes(workflow.phase), 'Scenario coverage unavailable')
+      const finder = one(`SELECT p.discovery_wave FROM passes p JOIN results r USING(run_id,pass_id)
+        WHERE p.run_id=? AND p.pass_id=? AND p.role='finder' AND r.status IN ('complete','partial')`, id, row.pass_id)
+      requireValue(finder?.discovery_wave === workflow.phase, 'Need evidence from a current finder')
+      for (const key of ['scenario', 'action', 'evidence'])
+        requireValue(typeof row[key] === 'string' && row[key].trim(), 'Missing scenario field: ' + key)
+      requireValue(row.scenario === row.scenario.trim(), 'Trim scenario names')
+      for (const key of ['initial_state', 'expected', 'actual']) {
+        if (key === 'actual' && row.status === 'blocked' && row[key] == null) continue
+        const value = row[key]
+        requireValue(value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length,
+          'Supply a nonempty scenario object: ' + key)
+        row[key] = JSON.stringify(value)
+      }
+      if (row.status !== 'blocked')
+        requireValue((row.status === 'passed') === isDeepStrictEqual(JSON.parse(row.expected), JSON.parse(row.actual)),
+          'Scenario status must match the expected and actual values')
+      if (row.status === 'failed')
+        requireValue(row.defect_id && one('SELECT 1 FROM candidates WHERE run_id=? AND pass_id=? AND defect_id=?',
+          id, row.pass_id, row.defect_id), 'A failed scenario needs a matching finder claim')
+    }
     if (table === 'checks') {
       requireValue(!one('SELECT 1 FROM verdict_resolutions WHERE run_id=? AND defect_id=?', id, row.defect_id),
         'Record all checks before resolving a verifier conflict')
@@ -269,6 +293,11 @@ function record(review, events) {
   return { run_id: id, recorded: events.length }
 }
 
+function scenarioGaps() {
+  return all(`SELECT scenario FROM scenario_coverage WHERE run_id=? AND checked=0
+    ORDER BY priority IS NULL,priority,scenario`, id).map(row => row.scenario)
+}
+
 function finish(review, row) {
   requireValue(review.status === 'running', 'Review already frozen')
   requireValue(['complete', 'partial', 'failed'].includes(row.status), 'Invalid final status')
@@ -316,6 +345,10 @@ function finish(review, row) {
     if (workflow) {
       requireValue(workflow.phase === 'decide' && row.uncovered_areas === '[]',
         'Finish scheduled verification and report uncovered areas first')
+      if (review.features?.scenario_coverage) {
+        const gaps = scenarioGaps()
+        requireValue(!gaps.length, 'Uncovered scenarios require evidence or partial status: ' + gaps.join(', '))
+      }
       if (review.features?.independent_verification === false) {
         const missing = one(`SELECT 1 FROM candidates c WHERE c.run_id=? AND NOT EXISTS (
           SELECT 1 FROM checks k JOIN passes p USING(run_id,pass_id)
@@ -368,6 +401,13 @@ function finish(review, row) {
 function stats(project) {
   const query = (sql) => all(sql, project)
   return {
+    scenario_coverage: query(`SELECT r.run_id,
+      count(c.priority) AS planned,
+      count(c.priority) FILTER(WHERE c.checked=1) AS checked,
+      count(c.scenario) FILTER(WHERE c.priority IS NULL) AS additional,
+      count(c.scenario) FILTER(WHERE c.checked=0) AS gaps
+      FROM runs r JOIN workflow USING(run_id) LEFT JOIN scenario_coverage c USING(run_id)
+      WHERE r.project=? AND json_extract(r.features,'$.scenario_coverage')=1 GROUP BY r.run_id`),
     learning: query(`SELECT r.run_id,r.subject,r.round,w.mode,w.phase,
       json_array_length(w.considered) AS considered,json_array_length(w.applied) AS applied
       FROM workflow w JOIN runs r USING(run_id) WHERE r.project=? ORDER BY r.started_at,r.round`),
@@ -467,6 +507,12 @@ function execute() {
   if (output.uncovered_areas != null) output.uncovered_areas = JSON.parse(output.uncovered_areas)
   for (const table of [...primary, ...later])
     output[table] = all('SELECT * FROM ' + table + ' WHERE run_id=?', id)
+  if (review.features?.scenario_coverage) {
+    output.scenario_gaps = scenarioGaps()
+    output.scenarios = all('SELECT scenario FROM scenario_plans WHERE run_id=? ORDER BY priority', id).map(row => row.scenario)
+    for (const item of output.scenario_checks)
+      for (const key of ['initial_state', 'expected', 'actual']) item[key] = JSON.parse(item[key])
+  }
   for (const r of output.results) r.input_tokens_by_call = JSON.parse(r.input_tokens_by_call)
   return output
 }

@@ -11,6 +11,7 @@ function fixture(t) {
   const directory = mkdtempSync(join(tmpdir(), 'review-log-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   function call(command, id, payload) {
+    if (command === 'plan') payload = { scenarios: [], ...payload }
     const schedule = ['plan', 'reflect', 'next'].includes(command)
     const script = fileURLToPath(new URL(schedule ? 'workflow.py' : 'review.mjs', import.meta.url))
     const executable = schedule ? 'python3' : process.execPath

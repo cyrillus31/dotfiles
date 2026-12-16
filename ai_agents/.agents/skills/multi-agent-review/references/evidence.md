@@ -47,6 +47,8 @@
 
 ## Release history
 
+**0.7.0** — One reviewer can derive a user action independently and check concrete values that should change or stay fixed. The coordinator records [scenario evidence](review-record.md#scenario-evidence). The scheduler routes uncovered actions to spare discovery turns. The recorder keeps uncovered reviews partial. Three separate switches control these behaviors. Worker and tool limits stay fixed. Coverage measures recorded checks. A higher detection rate needs a separate comparison on unseen changes.
+
 **0.6.0** — A private replay showed that one partial finder could prevent verification of another finder’s claim. The [scheduler](../scripts/workflow.py) can send existing claims to the reserved verifier while the round stays partial. One finder traces an ordinary action. Added test reloads, private imports and conditional keyword arguments trigger focused questions on pinned diffs. Each behavior has a separate [switch](../features.yaml). No worker budget changed. The replay informed the design. Measure detection on unseen changes before claiming improvement.
 
 **0.5.0** — The [Python scheduler](../scripts/workflow.py) records worker batches, advances the review and returns scoped prompts. Finders receive only selected checks. The coordinator can request a single prior lesson, note path or help section. [Prompt measurements](benchmark.md#measure-the-context-budget) separate generated instructions from observed input. Budget levels are unchanged.

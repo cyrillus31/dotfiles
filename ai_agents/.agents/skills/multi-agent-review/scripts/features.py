@@ -18,6 +18,9 @@ CHECKS = {
 }
 SWITCHES = set(CHECKS) | {
     "user_scenario",
+    "scenario_review",
+    "independent_scenarios",
+    "scenario_coverage",
     "test_reload",
     "private_import",
     "conditional_kwargs",

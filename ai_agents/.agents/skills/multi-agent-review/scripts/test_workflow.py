@@ -43,6 +43,8 @@ class WorkflowTests(unittest.TestCase):
         return info
 
     def call(self, command, payload=None):
+        if command == "plan":
+            payload = {"scenarios": [], **payload}
         return workflow.run(command, self.run_id, {} if payload is None else payload)
 
     @staticmethod
@@ -54,6 +56,329 @@ class WorkflowTests(unittest.TestCase):
             "coverage": "observed",
             **rows,
         }
+
+    def test_private_plan_drives_gap_without_spending_verifier_turn(self):
+        self.start(mode="blind")
+        planned = ["change shipping day", "cancel an edit"]
+        plan = self.call(
+            "plan", {"assignments": ["user outcomes", "state"], "scenarios": planned}
+        )
+        first, second = [job["prompt"] for job in plan["dispatch"]]
+        self.assertNotIn(planned[0], first + second)
+        self.assertIn("Independently", first)
+        self.assertNotIn("Independently", second)
+        self.assertIn("must stay unchanged", first)
+        observation = {
+            "scenario": planned[0],
+            "initial_state": {"day": 1, "quantity": 2},
+            "action": "change day to 2",
+            "expected": {"day": 2, "quantity": 2},
+            "actual": {"day": 2, "quantity": 2},
+            "status": "passed",
+            "evidence": "update.py:5 preserves quantity",
+        }
+        coverage = self.call(
+            "submit",
+            [
+                self.result("initial-1", scenarios=[observation]),
+                self.result("initial-2"),
+            ],
+        )
+        self.assertEqual(coverage["scenario_gaps"], [planned[1]])
+        gap = self.call("next")
+        self.assertEqual(gap["dispatch"][0]["assignment"], planned[1])
+        self.assertNotIn("update.py", gap["dispatch"][0]["prompt"])
+        cancel = {
+            **observation,
+            "scenario": planned[1],
+            "action": "cancel edit",
+            "expected": {"day": 1},
+            "actual": {"day": 1},
+            "evidence": "form.py:3 discards draft",
+        }
+        verify = self.call("submit", [self.result("gap-1", scenarios=[cancel])])
+        self.assertEqual(verify["phase"], "verify")
+        self.assertNotIn("cancel edit", verify["dispatch"][0]["prompt"])
+        self.assertEqual(
+            self.call("submit", [self.result("verify-1")])["scenario_gaps"], []
+        )
+        finished = self.call(
+            "finish",
+            {
+                "status": "complete",
+                "coverage": "both actions",
+                "stale": False,
+                "uncovered_areas": [],
+            },
+        )
+        self.assertEqual(finished["turns"], 4)
+        export = self.call("export")
+        self.assertEqual(
+            export["scenario_checks"][0]["initial_state"], observation["initial_state"]
+        )
+        self.assertEqual(export["scenarios"], planned)
+        aggregate = workflow.run("stats", "example/change", {})["scenario_coverage"][0]
+        self.assertEqual((aggregate["planned"], aggregate["checked"]), (2, 2))
+
+    def test_uncovered_scenario_blocks_completion_without_spare_turn(self):
+        self.start(level="low")
+        self.call("plan", {"assignments": ["review"], "scenarios": ["edit quantity"]})
+        self.call("submit", [self.result("initial-1")])
+        verify = self.call("next")
+        self.assertEqual(verify["phase"], "verify")
+        self.assertEqual(verify["scenario_gaps"], ["edit quantity"])
+        self.call("submit", [self.result("verify-1")])
+        with self.assertRaisesRegex(ValueError, "scenario"):
+            self.call(
+                "finish",
+                {
+                    "status": "complete",
+                    "coverage": "reviewed",
+                    "stale": False,
+                    "uncovered_areas": [],
+                },
+            )
+        self.call(
+            "finish",
+            {
+                "status": "partial",
+                "gaps": "edit quantity",
+                "uncovered_areas": ["edit quantity"],
+            },
+        )
+
+    def test_coverage_requires_explicit_plan_and_evidence_from_finders(self):
+        self.start()
+        request = {"assignments": ["customer action", "technical risks"]}
+        with self.assertRaisesRegex(ValueError, "ranked scenarios"):
+            workflow.run("plan", self.run_id, request)
+        plan = self.call("plan", {**request, "scenarios": ["edit item"]})
+        self.assertEqual(len(plan["dispatch"]), 2)
+        observation = {
+            "scenario": "edit item",
+            "initial_state": {"color": "blue"},
+            "action": "edit name",
+            "expected": {"color": "blue"},
+            "actual": {"color": "red"},
+            "status": "failed",
+            "defect_id": "color",
+            "evidence": "items:3 resets color",
+        }
+        claim = {
+            "defect_id": "color",
+            "location": "items:3",
+            "claim": "rename resets color",
+        }
+        for bad, claims in [
+            ({}, []),
+            ({"actual": {}}, [claim]),
+            ({"evidence": " "}, [claim]),
+            ({"initial_state": []}, [claim]),
+            ({"status": "inconclusive"}, [claim]),
+        ]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.call(
+                    "submit",
+                    [
+                        self.result(
+                            "initial-1",
+                            scenarios=[{**observation, **bad}],
+                            candidates=claims,
+                        )
+                    ],
+                )
+        self.assertEqual(self.call("export")["results"], [])
+        self.call(
+            "submit",
+            [
+                self.result("initial-1", candidates=[claim], scenarios=[observation]),
+                self.result("initial-2"),
+            ],
+        )
+        verify = self.call("next")
+        self.assertEqual(verify["phase"], "verify")
+        self.assertIn("rename resets color", verify["dispatch"][0]["prompt"])
+        self.assertNotIn("items:3 resets color", verify["dispatch"][0]["prompt"])
+        with self.assertRaisesRegex(ValueError, "Scenario coverage unavailable"):
+            self.call("submit", [self.result("verify-1", scenarios=[observation])])
+
+    def test_blocked_recheck_counts_once_and_additional_actions_stay_separate(self):
+        self.start()
+        self.call(
+            "plan", {"assignments": ["display", "quality"], "scenarios": ["show item"]}
+        )
+        blocked = {
+            "scenario": "show item",
+            "initial_state": {"items": 1},
+            "action": "open list",
+            "expected": {"visible": 1},
+            "status": "blocked",
+            "evidence": "missing list fixture",
+        }
+        passed = {
+            **blocked,
+            "actual": {"visible": 1},
+            "status": "passed",
+            "evidence": "list:7 displays item",
+        }
+        coverage = self.call(
+            "submit",
+            [
+                self.result("initial-1", scenarios=[blocked]),
+                self.result(
+                    "initial-2", scenarios=[{**passed, "scenario": "open search"}]
+                ),
+            ],
+        )
+        self.assertEqual(coverage["scenario_gaps"], ["show item"])
+        self.call("next", {"gaps": ["show item"]})
+        self.call("submit", [self.result("gap-1", scenarios=[passed])])
+        stats = workflow.run("stats", "example/change", {})["scenario_coverage"][0]
+        self.assertEqual(
+            stats,
+            {
+                "run_id": self.run_id,
+                "planned": 1,
+                "checked": 1,
+                "additional": 1,
+                "gaps": 0,
+            },
+        )
+        self.assertEqual(len(self.call("export")["scenario_checks"]), 3)
+
+    def test_explicit_technical_gap_retains_priority_and_prompt(self):
+        self.start()
+        self.call(
+            "plan", {"assignments": ["display", "quality"], "scenarios": ["open list"]}
+        )
+        self.call("submit", [self.result("initial-1"), self.result("initial-2")])
+        gap = self.call("next", {"gaps": ["migration"]})
+        self.assertEqual(gap["dispatch"][0]["assignment"], "migration")
+        self.assertNotIn("initial_state", gap["dispatch"][0]["prompt"])
+        self.assertNotIn("ordinary action", gap["dispatch"][0]["prompt"])
+        self.assertEqual(gap["scenario_gaps"], ["open list"])
+
+    def test_scenario_switches_are_independent_and_pinned(self):
+        for trace in (False, True):
+            for independent in (False, True):
+                for coverage in (False, True):
+                    flags = {
+                        "scenario_review": trace,
+                        "independent_scenarios": independent,
+                        "scenario_coverage": coverage,
+                    }
+                    with self.subTest(**flags):
+                        start = self.start(
+                            settings="\n".join(
+                                f"{key}: {str(value).lower()}"
+                                for key, value in flags.items()
+                            )
+                        )
+                        self.assertEqual("scenario_coverage" in start, coverage)
+                        (self.var / "features.yaml").write_text("")
+                        plan = workflow.run(
+                            "plan",
+                            self.run_id,
+                            {
+                                "assignments": ["rename", "quality"],
+                                **({"scenarios": ["edit item"]} if coverage else {}),
+                            },
+                        )
+                        first, technical = plan["dispatch"]
+                        self.assertEqual(
+                            briefs.SIGNALS["user_scenario"] in first["prompt"],
+                            not trace,
+                        )
+                        for flag, enabled in flags.items():
+                            self.assertEqual(
+                                briefs.SIGNALS[flag] in first["prompt"], enabled
+                            )
+                            self.assertNotIn(briefs.SIGNALS[flag], technical["prompt"])
+                        self.assertEqual(plan["remaining"], 2)
+                        self.assertEqual(plan["calls"], 12)
+                        self.assertEqual(plan["words"], 350)
+
+    def test_unplanned_blocked_action_is_named_even_when_all_plans_pass(self):
+        self.start(level="low")
+        self.call("plan", {"assignments": ["edit"], "scenarios": ["save"]})
+        passed = {
+            "scenario": "save",
+            "initial_state": {"name": "draft"},
+            "action": "save",
+            "expected": {"name": "final", "color": "blue"},
+            "actual": {"color": "blue", "name": "final"},
+            "status": "passed",
+            "evidence": "form:2 preserves color",
+        }
+        blocked = {
+            **passed,
+            "scenario": "undo edit",
+            "action": "undo",
+            "status": "blocked",
+            "actual": None,
+            "evidence": "undo handler unavailable",
+        }
+        self.call("submit", [self.result("initial-1", scenarios=[passed, blocked])])
+        self.call("next")
+        self.call("submit", [self.result("verify-1")])
+        with self.assertRaisesRegex(ValueError, "undo edit"):
+            self.call(
+                "finish",
+                {
+                    "status": "complete",
+                    "coverage": "save",
+                    "stale": False,
+                    "uncovered_areas": [],
+                },
+            )
+        self.assertEqual(self.call("export")["scenario_gaps"], ["undo edit"])
+
+    def test_contradictory_status_is_rejected_atomically(self):
+        self.start(level="low")
+        self.call("plan", {"assignments": ["rename"], "scenarios": ["rename"]})
+        trace = {
+            "scenario": "rename",
+            "action": "rename",
+            "initial_state": {"style": "bold"},
+            "expected": {"style": "bold"},
+            "actual": {"style": "plain"},
+            "evidence": "list:2",
+        }
+        with self.assertRaisesRegex(ValueError, "status"):
+            self.call(
+                "submit",
+                [self.result("initial-1", scenarios=[{**trace, "status": "passed"}])],
+            )
+        with self.assertRaisesRegex(ValueError, "status"):
+            self.call(
+                "submit",
+                [
+                    self.result(
+                        "initial-1",
+                        scenarios=[
+                            {**trace, "status": "failed", "actual": trace["expected"]}
+                        ],
+                    )
+                ],
+            )
+        with self.assertRaisesRegex(ValueError, "status"):
+            self.call(
+                "submit",
+                [
+                    self.result(
+                        "initial-1",
+                        scenarios=[
+                            {
+                                **trace,
+                                "expected": {"total": 0},
+                                "actual": {"total": -0.0},
+                                "status": "failed",
+                            }
+                        ],
+                    )
+                ],
+            )
+        self.assertEqual(self.call("export")["results"], [])
 
     def test_core_budget_and_scoped_help(self):
         text = (ROOT / "SKILL.md").read_text()
@@ -303,7 +628,7 @@ class WorkflowTests(unittest.TestCase):
         git("commit", "-qm", "signals")
         head = git("rev-parse", "HEAD")
         (repo / "cart.py").unlink()
-        patterns = briefs.SIGNALS.keys() - {"user_scenario"}
+        patterns = {"test_reload", "private_import", "conditional_kwargs"}
         flags = dict.fromkeys([*briefs.SIGNALS, "test_quality"], True)
         self.assertEqual(
             workflow.diff_signals(
@@ -335,7 +660,10 @@ class WorkflowTests(unittest.TestCase):
         export = self.call("export")
         self.assertNotIn("_private_value", json.dumps(export))
         metrics = export["brief_metrics"]
-        self.assertEqual(json.loads(metrics[0]["applied_signals"]), ["user_scenario"])
+        self.assertEqual(
+            json.loads(metrics[0]["applied_signals"]),
+            ["independent_scenarios", "scenario_review", "scenario_coverage"],
+        )
         self.assertEqual(json.loads(metrics[1]["applied_signals"]), sorted(patterns))
         self.start(level="low", settings="user_scenario: false", **refs)
         brief = self.call("plan", {"assignments": ["edit"], "source": str(repo)})[

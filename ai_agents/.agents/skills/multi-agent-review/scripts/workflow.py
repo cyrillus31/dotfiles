@@ -103,6 +103,17 @@ def diff_signals(source, review, flags):
     return sorted(found & enabled)
 
 
+def scenario_gaps(db, run_id):
+    return [
+        row[0]
+        for row in db.execute(
+            """SELECT scenario FROM scenario_coverage WHERE run_id=? AND checked=0
+           ORDER BY priority IS NULL,priority,scenario""",
+            (run_id,),
+        )
+    ]
+
+
 def schedule(db, command, run_id, request):
     review = db.execute(
         "SELECT * FROM runs JOIN workflow USING(run_id) WHERE run_id=?", (run_id,)
@@ -238,6 +249,7 @@ def schedule(db, command, run_id, request):
     role, wave = "finder", None
     priority = []
     signals = []
+    missing_actions = []
     if command == "plan":
         require(phase == "plan", "Plan already reserved")
         paths = scenarios(request.get("paths", []))
@@ -256,6 +268,20 @@ def schedule(db, command, run_id, request):
         require(
             len(assignments) == len(budget["finders"]), "Wrong initial finder count"
         )
+        if flags.get("scenario_coverage"):
+            require(
+                "scenarios" in request, "Supply ranked scenarios, or [] if none apply"
+            )
+            planned = scenarios(request["scenarios"])
+            require(
+                all(name == name.strip() for name in planned), "Trim scenario names"
+            )
+            db.executemany(
+                "INSERT INTO scenario_plans VALUES(?,?,?)",
+                [(run_id, name, rank) for rank, name in enumerate(planned)],
+            )
+        else:
+            require(not request.get("scenarios"), "Scenario coverage disabled")
         signals = diff_signals(request.get("source"), review, flags)
         models = request.get("models", {})
         require(
@@ -329,6 +355,9 @@ def schedule(db, command, run_id, request):
         else:
             require(phase != "correction", "Only one correction wave is allowed")
             gaps = scenarios(request.get("gaps", []))
+            if phase == "coverage" and flags.get("scenario_coverage"):
+                missing_actions = scenario_gaps(db, run_id)
+                gaps = list(dict.fromkeys([*gaps, *missing_actions]))
             if (
                 phase == "coverage"
                 and gaps
@@ -360,11 +389,24 @@ def schedule(db, command, run_id, request):
     for index, assignment in enumerate(assignments):
         pass_id = f"{phase}-{index + 1}"
         cues = []
-        if phase == "initial":
-            if index == 0 and flags.get("user_scenario"):
-                cues.append("user_scenario")
-            if index == min(1, len(assignments) - 1):
-                cues.extend(key for key in signals if key != "scan_limit")
+        if phase == "initial" and index == 0 and flags.get("user_scenario"):
+            if flags.get("independent_scenarios"):
+                cues.append("independent_scenarios")
+            cues.append(
+                "scenario_review" if flags.get("scenario_review") else "user_scenario"
+            )
+        if (
+            assignment in missing_actions
+            and flags.get("user_scenario")
+            and flags.get("scenario_review")
+        ):
+            cues.append("scenario_review")
+        if flags.get("scenario_coverage") and (
+            assignment in missing_actions or pass_id == "initial-1"
+        ):
+            cues.append("scenario_coverage")
+        if phase == "initial" and index == min(1, len(assignments) - 1):
+            cues.extend(key for key in signals if key != "scan_limit")
         requested_model = next(iter(models.values()), None)
         if flags.get("model_diversity", True):
             requested_model = (
@@ -444,8 +486,13 @@ def worker_events(workers):
         result = worker.copy()
         candidates = result.pop("candidates", [])
         checks = result.pop("checks", [])
+        observations = result.pop("scenarios", [])
         events.append({**result, "table": "results"})
-        for table, rows in (("candidates", candidates), ("checks", checks)):
+        for table, rows in (
+            ("candidates", candidates),
+            ("checks", checks),
+            ("scenario_checks", observations),
+        ):
             require(isinstance(rows, list), f"Supply a list of {table}")
             for index, row in enumerate(rows, 1):
                 require(isinstance(row, dict), "Supply an object per claim or check")
@@ -475,6 +522,7 @@ def guide(section):
         "fields": "Finding fields",
         "questions": "Open questions",
         "metrics": "Context measurements",
+        "scenarios": "Scenario evidence",
         "notes": "Private project references",
     }
     require(section in headings, f"Choose from {', '.join(headings)}")
@@ -508,6 +556,10 @@ def run(command, run_id, request):
         flags = info.pop("features")
         info["disabled"] = [name for name, value in flags.items() if not value]
         info["planning_checks"] = [key for key in CHECKS if flags[key]]
+        if flags.get("scenario_coverage"):
+            info["scenario_coverage"] = (
+                "Plan ranked scenarios or [] if none apply. See guide scenarios."
+            )
         if "notes" in info:
             info["notes"] = list(info["notes"])
         return info
@@ -543,6 +595,11 @@ def run(command, run_id, request):
                 ]
                 if partial:
                     response["partial_finders"] = partial
+                if db.execute(
+                    "SELECT json_extract(features,'$.scenario_coverage') FROM runs WHERE run_id=?",
+                    (run_id,),
+                ).fetchone()[0]:
+                    response["scenario_gaps"] = scenario_gaps(db, run_id)
             if response.get("phase") == "decide":
                 response["conflicts"] = [
                     row[0]

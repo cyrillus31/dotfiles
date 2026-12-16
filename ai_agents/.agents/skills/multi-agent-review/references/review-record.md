@@ -42,20 +42,34 @@ Use `python3 -B scripts/workflow.py guide TOPIC` for one section. The coordinato
 
 For a pinned Git change set `source` to the absolute repository directory. The scheduler compares the two recorded commits. Local uncommitted edits are outside this scan. Omit the path when unavailable. Disclose a skipped scan. A patch over 2,000,000 bytes returns `scan_limit`. Scan failures leave the plan unreserved. Retry with the correct path or omit it.
 
-The first finder traces one ordinary action when `user_scenario` is on. The second finder (the first at low effort) gets at most one question per matching pattern. The switches are `test_reload` for browser test reloads, `private_import` for Python private imports and `conditional_kwargs` for conditional keyword expansions. Reload checks also require `test_quality`. These single-line patterns can miss multiline constructs. Check the actual contract before reporting an issue. The scheduler stores each worker’s list of applied names as JSON in `brief_metrics.applied_signals`. Earlier rows have null. The plan returns detected patterns in `diff_signals`. It sends no patch text.
+When `user_scenario` is on, the first finder traces one ordinary action. See `guide scenarios` for the three optional extensions. The second finder (the first at low effort) gets at most one question per matching pattern. The switches are `test_reload` for browser test reloads, `private_import` for Python private imports and `conditional_kwargs` for conditional keyword expansions. Reload checks also require `test_quality`. These single-line patterns can miss multiline constructs. Check the actual contract before reporting an issue. The scheduler stores each worker’s list of applied names as JSON in `brief_metrics.applied_signals`. Earlier rows have null. The plan returns detected patterns in `diff_signals`. It sends no patch text.
 
 Send unique repository-relative paths and one assignment per finder in the returned budget. Use the returned specialties in order. Map permitted families in `models` to available full IDs. A missing family uses the first supplied model. Omit the map for inherited settings and disclose the limitation. Select relevant enabled checks for each `initial-N` in `checks`. Use `guide CHECK_NAME` to read a single check.
 
 ```sh
 python3 -B scripts/workflow.py plan "$RUN_ID" <<'JSON'
-{"source":"/work/checkout","paths":["checkout.js"],"assignments":["Check zero and missing limits"],"checks":{"initial-1":["test_quality"]}}
+{"source":"/work/checkout","paths":["checkout.js"],"scenarios":["apply zero limit"],"assignments":["Check zero and missing limits"],"checks":{"initial-1":["test_quality"]}}
 JSON
 python3 -B scripts/workflow.py submit "$RUN_ID" <<'JSON'
-[{"pass_id":"initial-1","worker_id":"reader","status":"complete","coverage":"zero and missing limits","input_tokens_by_call":[4000,9000,6000],"candidates":[{"defect_id":"d1","location":"checkout.js:3","claim":"An explicit zero limit permits a discount"}]}]
+[{"pass_id":"initial-1","worker_id":"reader","status":"complete","coverage":"zero and missing limits","scenarios":[{"scenario":"apply zero limit","initial_state":{"limit":0,"price":1000},"action":"apply coupon","expected":{"price":1000},"actual":{"price":750},"status":"failed","defect_id":"d1","evidence":"checkout.js:3 treats zero as missing"}],"input_tokens_by_call":[4000,9000,6000],"candidates":[{"defect_id":"d1","location":"checkout.js:3","claim":"An explicit zero limit permits a discount"}]}]
 JSON
 ```
 
 Between these commands, launch only the returned jobs. Send each worker its own `prompt`. Never send the dispatch object. Use distinct worker IDs. Submit observations including duplicates. Reuse the same `defect_id` for the same cause and effect. Python sets candidate IDs. Record `complete`, `partial`, `failed`, `timeout` or `cancelled`. Wait for any `pending` jobs. Never dispatch the same job twice.
+
+### Scenario evidence
+
+1. Existing callers of `plan` must add `scenarios` or turn off `scenario_coverage`. With tracking on, send `plan` a ranked list such as `{"scenarios":["rename an existing item","cancel an edit"]}` alongside assignments. Use `[]` only if no material actions apply. Keep these names and predicted failures out of initial assignments. Give the first finder a goal and entry point. Preserve technical assignments.
+2. With `user_scenario` on, `independent_scenarios` asks the first finder to choose an action from the caller’s perspective. The `scenario_review` switch replaces the generic trace with concrete initial values and checks which values must stay unchanged. For a service, use the calling program as the actor. With `user_scenario` off, both prompts are off. Coverage recording works independently. To restore the 0.6.0 prompts and plan format, turn off all three new switches.
+3. With tracking on, map equivalent descriptions to the same planned name before submission. Match the starting conditions, action and expected outcome. The recorder compares names literally. Give unrelated actions fresh names. Send the rows under that finder’s `scenarios` in `submit`. Keep states small and omit sensitive data.
+
+```json
+{"scenario":"rename an existing item","initial_state":{"name":"draft","color":"blue"},"action":"rename to final","expected":{"name":"final","color":"blue"},"actual":{"name":"final","color":"blue"},"status":"passed","evidence":"items.py:15 updates only name"}
+```
+
+Compare the same observable fields and units. Use `passed` for equal JSON objects. Object key order does not matter. Array order does. Use `failed` for a mismatch and supply the same finder’s candidate `defect_id`. It still needs verification. Use `blocked` when evidence is missing. Explain why in `evidence` and omit `actual` if unknown. Give each finder at most one row per name.
+
+Python appends `scenario_gaps` after explicit ranked gaps. Put a missing action first in `next.gaps` to prioritize it. The scheduler can assign it only within spare discovery turns. Unchecked or blocked actions require a partial review until a finder supplies a trace. In `stats PROJECT`, `scenario_coverage` counts unique planned and checked actions. Additional actions stay separate. Zero planned actions means no ratio. An additional blocked action can still prevent completion. Check `scenario_gaps` for its name. Review individual attempts via `export`.
 
 ### Coverage and reflection
 

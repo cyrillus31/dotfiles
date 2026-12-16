@@ -122,6 +122,19 @@ class BenchmarkTests(unittest.TestCase):
                 )
                 self.assertEqual(review["workers"][0]["actual_model"], "observed")
                 self.assertEqual(review["worker_usd"], 0.25)
+                self.assertIsNone(review["scenario_coverage"])
+                db.execute(
+                    "UPDATE runs SET features=json_object('scenario_coverage',1)"
+                )
+                db.execute("INSERT INTO scenario_plans VALUES('r','check minimum',0)")
+                db.execute("""INSERT INTO scenario_checks VALUES
+                    ('r','finder','check minimum','pay','{"amount":1000}',
+                    '{"allowed":true}','{"allowed":false}','failed','checkout.py:12','d1')""")
+                db.commit()
+                self.assertEqual(
+                    benchmark.report(data, case, "low")["scenario_coverage"],
+                    {"planned": 1, "checked": 1, "additional": 0},
+                )
                 db.execute("UPDATE runs SET prior_findings_seen=1")
                 db.commit()
                 with self.assertRaisesRegex(ValueError, "exposed"):

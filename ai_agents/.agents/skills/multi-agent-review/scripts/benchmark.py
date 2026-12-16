@@ -122,6 +122,8 @@ def blind_features(flags, level):
         "component_history",
         "deferred_history",
     }
+    if "user_scenario" not in active:
+        active -= {"scenario_review", "independent_scenarios"}
     if level != "high" or "independent_verification" not in active:
         active.discard("second_verifier")
     if level == "low":
@@ -181,6 +183,17 @@ def report(database, case, level):
             }
             for worker in workers:
                 worker.update(metrics.get(worker["pass_id"], {}))
+        coverage = None
+        features = json.loads(dict(review).get("features") or "null")
+        if features and features.get("scenario_coverage"):
+            coverage = dict(
+                db.execute(
+                    """SELECT count(priority) AS planned, count(priority) FILTER(WHERE checked=1) AS checked,
+                          count(*) FILTER(WHERE priority IS NULL) AS additional
+                   FROM scenario_coverage WHERE run_id=?""",
+                    (review["run_id"],),
+                ).fetchone()
+            )
         costs = db.execute(
             """SELECT CASE WHEN count(*)=count(cost_usd) THEN sum(cost_usd) END
             FROM results JOIN passes USING(run_id,pass_id)
@@ -189,9 +202,10 @@ def report(database, case, level):
         ).fetchone()[0]
         return {
             "skill_version": dict(review).get("skill_version"),
-            "features": json.loads(dict(review).get("features") or "null"),
+            "features": features,
             "rules": review["rules_revision"],
             "worker_usd": costs,
+            "scenario_coverage": coverage,
             "workers": workers,
             "findings": [dict(row) for row in findings],
         }

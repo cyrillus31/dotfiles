@@ -13,6 +13,9 @@ simplification: true           # Look for unnecessary complexity.
 
 # Focused discovery
 user_scenario: true           # Trace one ordinary action with only available inputs.
+scenario_review: true         # Compare one action against its expected outcome and preserved state.
+independent_scenarios: true   # Derive an action independently before inspecting implementation.
+scenario_coverage: true       # Record evidence and route uncovered actions to spare turns.
 test_reload: true             # Check new browser test reloads for hidden failures.
 private_import: true          # Check new Python imports of private helpers.
 conditional_kwargs: true      # Check conditional keyword arguments against the callee.
