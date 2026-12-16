@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,7 +23,7 @@ class WorkflowTests(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def start(self, level="medium", mode="standard", settings=""):
+    def start(self, level="medium", mode="standard", settings="", **refs):
         (self.var / "features.yaml").write_text(settings)
         info = workflow.run(
             "start",
@@ -35,6 +36,7 @@ class WorkflowTests(unittest.TestCase):
                 "mode": mode,
                 "base_sha": "aaa",
                 "head_sha": "bbb",
+                **refs,
             },
         )
         self.run_id = info["run_id"]
@@ -164,6 +166,183 @@ class WorkflowTests(unittest.TestCase):
             )["turns"],
             4,
         )
+
+    def test_partial_finder_keeps_evidence_but_cannot_complete(self):
+        self.start()
+        self.call("plan", {"assignments": ["edit", "restore"]})
+        claim = {
+            "defect_id": "lost",
+            "location": "form:1",
+            "claim": "edit loses quantity",
+        }
+        coverage = self.call(
+            "submit",
+            [
+                self.result("initial-1", candidates=[claim]),
+                self.result("initial-2", status="partial", gaps="restore unavailable"),
+            ],
+        )
+        self.assertEqual(coverage["partial_finders"], ["initial-2"])
+        verification = self.call("next", {"gaps": []})
+        self.assertEqual(verification["phase"], "verify")
+        self.assertIn("edit loses quantity", verification["dispatch"][0]["prompt"])
+        check = {
+            "defect_id": "lost",
+            "method": "trace",
+            "verdict": "confirmed",
+            "evidence": "write omits quantity",
+        }
+        self.call("submit", [self.result("verify-1", checks=[check])])
+        self.assertEqual(self.call("next")["phase"], "decide")
+        self.call(
+            "record",
+            [
+                {
+                    "table": "findings",
+                    "defect_id": "lost",
+                    "category": "state",
+                    "severity": "major",
+                    "scope_status": "in_scope",
+                    "trigger": "edit",
+                    "impact": "lost quantity",
+                    "evidence": "write omits quantity",
+                    "verdict": "confirmed",
+                    "reported": True,
+                }
+            ],
+        )
+        with self.assertRaisesRegex(ValueError, "Incomplete passes"):
+            self.call(
+                "finish",
+                {
+                    "status": "complete",
+                    "coverage": "edit",
+                    "stale": False,
+                    "uncovered_areas": [],
+                },
+            )
+        self.call(
+            "finish",
+            {
+                "status": "partial",
+                "gaps": "restore unavailable",
+                "uncovered_areas": ["restore"],
+            },
+        )
+        self.assertEqual(self.call("export")["findings"][0]["verdict"], "confirmed")
+
+    def test_incomplete_work_without_usable_evidence_stops(self):
+        claim = {"defect_id": "lost", "location": "form:1", "claim": "lost quantity"}
+        for settings, changes in [
+            ("verify_partial_finders: false", {}),
+            ("independent_verification: false", {}),
+            ("", {"status": "failed"}),
+            ("", {"worker_id": None}),
+            ("", {"gaps": None}),
+            ("", {"candidates": []}),
+        ]:
+            with self.subTest(settings=settings, changes=changes):
+                self.start(level="low", settings=settings)
+                self.call("plan", {"assignments": ["review edit"]})
+                response = self.call(
+                    "submit",
+                    [
+                        {
+                            **self.result(
+                                "initial-1",
+                                status="partial",
+                                gaps="restore",
+                                candidates=[claim],
+                            ),
+                            **changes,
+                        }
+                    ],
+                )
+                self.assertEqual(response["phase"], "partial")
+                self.assertFalse(response["dispatch"])
+
+    def test_pinned_signals_only_reach_the_assigned_finder(self):
+        repo = self.var / "sample"
+        repo.mkdir()
+
+        def git(*args):
+            return subprocess.check_output(
+                [
+                    "git",
+                    "-C",
+                    repo,
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "-c",
+                    "commit.gpgSign=false",
+                    *args,
+                ],
+                text=True,
+            ).strip()
+
+        git("init", "-q")
+        (repo / "old.spec.ts").write_text("await page.reload();\n")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        base = git("rev-parse", "HEAD")
+        (repo / "old.spec.ts").unlink()
+        (repo / "test_cart.py").write_text("from cart import _fixture\n")
+        (repo / "cart.ts").write_text("await page.reload();\n")
+        git("add", ".")
+        git("commit", "-qm", "no signals")
+        before = git("rev-parse", "HEAD")
+        (repo / "checkout.spec.ts").write_text(
+            "await view.reload();\nawait view.reload();\n"
+        )
+        (repo / "cart.py").write_text(
+            'from totals import _private_value\nupdate(\n    **({"tax": tax} if tax else {}),\n)\n'
+        )
+        git("add", ".")
+        git("commit", "-qm", "signals")
+        head = git("rev-parse", "HEAD")
+        (repo / "cart.py").unlink()
+        patterns = briefs.SIGNALS.keys() - {"user_scenario"}
+        flags = dict.fromkeys([*briefs.SIGNALS, "test_quality"], True)
+        self.assertEqual(
+            workflow.diff_signals(
+                str(repo), {"base_sha": base, "head_sha": before}, flags
+            ),
+            [],
+        )
+        refs = {"base_sha": before, "head_sha": head}
+        for name in patterns:
+            self.assertEqual(
+                workflow.diff_signals(str(repo), refs, {**flags, name: False}),
+                sorted(patterns - {name}),
+            )
+        self.assertNotIn(
+            "test_reload",
+            workflow.diff_signals(str(repo), refs, {**flags, "test_quality": False}),
+        )
+        self.start(mode="blind", **refs)
+        response = self.call(
+            "plan", {"assignments": ["ordinary edit", "quality"], "source": str(repo)}
+        )
+        first, second = [j["prompt"] for j in response["dispatch"]]
+        self.assertEqual(response["diff_signals"], sorted(patterns))
+        self.assertIn("one ordinary action", first)
+        self.assertNotIn("one ordinary action", second)
+        for cue in (briefs.SIGNALS[key] for key in patterns):
+            self.assertNotIn(cue, first)
+            self.assertEqual(second.count(cue), 1)
+        export = self.call("export")
+        self.assertNotIn("_private_value", json.dumps(export))
+        metrics = export["brief_metrics"]
+        self.assertEqual(json.loads(metrics[0]["applied_signals"]), ["user_scenario"])
+        self.assertEqual(json.loads(metrics[1]["applied_signals"]), sorted(patterns))
+        self.start(level="low", settings="user_scenario: false", **refs)
+        brief = self.call("plan", {"assignments": ["edit"], "source": str(repo)})[
+            "dispatch"
+        ][0]["prompt"]
+        self.assertNotIn("one ordinary action", brief)
+        self.assertIn(briefs.SIGNALS["test_reload"], brief)
 
     def test_history_and_private_notes_are_selected_on_demand_and_blind_runs_hide_both(
         self,

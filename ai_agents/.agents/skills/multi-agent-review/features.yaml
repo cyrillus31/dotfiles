@@ -11,6 +11,12 @@ test_quality: true             # Check whether tests detect broken behavior.
 concurrency: true              # Check interruption and operation order.
 simplification: true           # Look for unnecessary complexity.
 
+# Focused discovery
+user_scenario: true           # Trace one ordinary action with only available inputs.
+test_reload: true             # Check new browser test reloads for hidden failures.
+private_import: true          # Check new Python imports of private helpers.
+conditional_kwargs: true      # Check conditional keyword arguments against the callee.
+
 # Deployment checklist
 migration_order: true          # Check readers and writers at each migration step.
 rollback: true                 # Check old code against new state.
@@ -24,6 +30,7 @@ project_history: true          # Offer lessons from previous runs.
 component_history: true        # Rank lessons by file and directory.
 
 # Discovery, verification and reporting
+verify_partial_finders: true  # Verify available claims while keeping incomplete coverage partial.
 gap_discovery: true            # Use spare turns to cover missed scenarios.
 independent_verification: true # Schedule separate verifiers. Otherwise the coordinator checks.
 second_verifier: true          # Reserve a second verifier at high effort.

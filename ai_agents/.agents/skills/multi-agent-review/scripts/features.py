@@ -17,6 +17,11 @@ CHECKS = {
     "production_settings": "Effective production settings — which values apply after defaults, overrides and feature flags? Identify missing evidence.",
 }
 SWITCHES = set(CHECKS) | {
+    "user_scenario",
+    "test_reload",
+    "private_import",
+    "conditional_kwargs",
+    "verify_partial_finders",
     "specialized_finders",
     "isolated_assignments",
     "multiple_finders",

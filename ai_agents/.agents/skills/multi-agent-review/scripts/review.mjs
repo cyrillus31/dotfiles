@@ -477,7 +477,7 @@ try {
   for (const [table, field] of [
     ['findings', 'scope_status'], ['passes', 'context_mode'],
     ['runs', 'skill_version'], ['runs', 'uncovered_areas'], ['passes', 'discovery_wave'],
-    ['runs', 'features'], ['runs', 'worker_budget'],
+    ['runs', 'features'], ['runs', 'worker_budget'], ['brief_metrics', 'applied_signals'],
   ]) {
     const columns = all('PRAGMA table_info(' + table + ')')
     if (columns.length && !columns.some((column) => column.name === field)) {

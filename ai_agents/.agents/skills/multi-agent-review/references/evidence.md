@@ -47,6 +47,8 @@
 
 ## Release history
 
+**0.6.0** — A private replay showed that one partial finder could prevent verification of another finder’s claim. The [scheduler](../scripts/workflow.py) can send existing claims to the reserved verifier while the round stays partial. One finder traces an ordinary action. Added test reloads, private imports and conditional keyword arguments trigger focused questions on pinned diffs. Each behavior has a separate [switch](../features.yaml). No worker budget changed. The replay informed the design. Measure detection on unseen changes before claiming improvement.
+
 **0.5.0** — The [Python scheduler](../scripts/workflow.py) records worker batches, advances the review and returns scoped prompts. Finders receive only selected checks. The coordinator can request a single prior lesson, note path or help section. [Prompt measurements](benchmark.md#measure-the-context-budget) separate generated instructions from observed input. Budget levels are unchanged.
 
 **0.4.0** — Added default-on switches for review planning, worker selection, history, verification and reporting. Each run records its settings and worker budget. The [benchmark](benchmark.md#compare-feature-combinations) can compare two configurations of the same revision and report time, cost and review quality.

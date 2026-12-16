@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS passes (
 
 CREATE TABLE IF NOT EXISTS brief_metrics (
   run_id TEXT, pass_id TEXT, instruction_tokens INTEGER, brief_tokens INTEGER, brief_bytes INTEGER NOT NULL,
+  applied_signals TEXT CHECK(applied_signals IS NULL OR json_valid(applied_signals)),
   PRIMARY KEY(run_id,pass_id), FOREIGN KEY(run_id,pass_id) REFERENCES passes
 ) STRICT;
 

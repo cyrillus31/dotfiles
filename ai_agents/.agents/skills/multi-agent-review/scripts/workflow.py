@@ -2,9 +2,11 @@
 
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
+import tempfile
 from contextlib import closing
 from pathlib import Path, PurePosixPath
 
@@ -26,6 +28,79 @@ def scenarios(values):
     )
     require(len(set(values)) == len(values), "Duplicate scenarios")
     return values
+
+
+def diff_signals(source, review, flags):
+    """Read added lines only. Never send source text or file names to the prompt."""
+    enabled = {
+        name
+        for name in ("private_import", "conditional_kwargs", "test_reload")
+        if flags.get(name) and (name != "test_reload" or flags.get("test_quality"))
+    }
+    refs = [review["base_sha"], review["head_sha"]]
+    if (
+        not enabled
+        or not source
+        or not all(
+            re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", ref or "") for ref in refs
+        )
+    ):
+        return []
+    if not isinstance(source, str) or not Path(source).is_absolute():
+        raise ValueError("Supply an absolute repository path")
+    with tempfile.TemporaryFile() as patch:
+        try:
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    source,
+                    "diff",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--no-color",
+                    "--no-renames",
+                    "--dst-prefix=b/",
+                    "-U0",
+                    *refs,
+                    "--",
+                ],
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+                stdout=patch,
+                stderr=subprocess.DEVNULL,
+                timeout=8,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ValueError(
+                "Cannot read pinned diff. Check source or omit it and disclose the skipped scan."
+            ) from error
+        patch.seek(0)
+        data = patch.read(2_000_001)
+    if len(data) > 2_000_000:
+        return ["scan_limit"]
+    found = set()
+    for file in data.split(b"\ndiff --git "):
+        header, _, body = file.partition(b"\n@@ ")
+        path = header.partition(b"\n+++ b/")[2].strip()
+        if not path:
+            continue
+        if path.endswith(b".py") and not re.search(
+            rb"(^|/)(tests?/|test_[^/]+$)|_test\.py$", path
+        ):
+            if re.search(rb"^\+[ \t]*from [\w.]+ import _[a-zA-Z]", body, re.MULTILINE):
+                found.add("private_import")
+            if re.search(
+                rb"^\+[ \t]*\*\*\(\{[^\n]{1,240} if [^\n]{1,240} else \{\}\)",
+                body,
+                re.MULTILINE,
+            ):
+                found.add("conditional_kwargs")
+        if re.search(rb"\.(test|spec)\.[jt]sx?$", path) and re.search(
+            rb"^\+[ \t]*(?:await )?\w+\.reload\(", body, re.MULTILINE
+        ):
+            found.add("test_reload")
+    return sorted(found & enabled)
 
 
 def schedule(db, command, run_id, request):
@@ -71,15 +146,32 @@ def schedule(db, command, run_id, request):
         ]
     )
     workers = db.execute(
-        """SELECT pass_id, status, worker_id FROM passes LEFT JOIN results USING(run_id,pass_id)
+        """SELECT pass_id, role, status, worker_id, coverage, gaps FROM passes LEFT JOIN results USING(run_id,pass_id)
            WHERE run_id=? AND role<>'coordinator' ORDER BY passes.rowid""",
         (run_id,),
     ).fetchall()
     pending = [worker["pass_id"] for worker in workers if worker["status"] is None]
     if pending:
         return {"phase": phase, "pending": pending, "dispatch": []}
-    if any(worker["status"] != "complete" for worker in workers):
-        return {"phase": "partial", "reason": "Incomplete worker", "dispatch": []}
+    incomplete = [w for w in workers if w["status"] != "complete"]
+    if incomplete:
+        usable = (
+            flags.get("verify_partial_finders")
+            and budget["verifiers"]
+            and all(
+                w["role"] == "finder"
+                and w["status"] == "partial"
+                and w["worker_id"]
+                and (w["coverage"] or "").strip()
+                and (w["gaps"] or "").strip()
+                for w in incomplete
+            )
+            and db.execute(
+                "SELECT 1 FROM candidates WHERE run_id=? LIMIT 1", (run_id,)
+            ).fetchone()
+        )
+        if not usable:
+            return {"phase": "partial", "reason": "Incomplete worker", "dispatch": []}
     identities = {worker["worker_id"] for worker in workers}
     require(
         None not in identities and len(identities) == len(workers),
@@ -145,6 +237,7 @@ def schedule(db, command, run_id, request):
 
     role, wave = "finder", None
     priority = []
+    signals = []
     if command == "plan":
         require(phase == "plan", "Plan already reserved")
         paths = scenarios(request.get("paths", []))
@@ -163,6 +256,7 @@ def schedule(db, command, run_id, request):
         require(
             len(assignments) == len(budget["finders"]), "Wrong initial finder count"
         )
+        signals = diff_signals(request.get("source"), review, flags)
         models = request.get("models", {})
         require(
             isinstance(models, dict)
@@ -265,6 +359,12 @@ def schedule(db, command, run_id, request):
     families = budget["finders" if role == "finder" else "verifiers"]
     for index, assignment in enumerate(assignments):
         pass_id = f"{phase}-{index + 1}"
+        cues = []
+        if phase == "initial":
+            if index == 0 and flags.get("user_scenario"):
+                cues.append("user_scenario")
+            if index == min(1, len(assignments) - 1):
+                cues.extend(key for key in signals if key != "scan_limit")
         requested_model = next(iter(models.values()), None)
         if flags.get("model_diversity", True):
             requested_model = (
@@ -309,10 +409,11 @@ def schedule(db, command, run_id, request):
         checks = scenarios(selected.get(pass_id, []))
         require(set(checks) <= CHECKS.keys(), "Unknown planning check")
         job = dispatch[-1]
-        job["prompt"] = briefs.build(db, review, job, budget, flags, checks)
+        job["prompt"] = briefs.build(db, review, job, budget, flags, checks, cues)
     db.execute("UPDATE workflow SET phase=? WHERE run_id=?", (phase, run_id))
     return {
         "phase": phase,
+        **({"diff_signals": signals} if signals else {}),
         "without_dedicated_check": priority[available:],
         "dispatch": dispatch,
         "calls": budget["calls"],
@@ -425,6 +526,23 @@ def run(command, run_id, request):
         with db:
             db.execute("BEGIN IMMEDIATE")
             response = schedule(db, command, run_id, request)
+            if response.get("phase") in {
+                "coverage",
+                "gap",
+                "verify",
+                "correction",
+                "decide",
+            }:
+                partial = [
+                    r[0]
+                    for r in db.execute(
+                        """SELECT pass_id FROM passes JOIN results USING(run_id,pass_id)
+                       WHERE run_id=? AND role='finder' AND status='partial'""",
+                        (run_id,),
+                    )
+                ]
+                if partial:
+                    response["partial_finders"] = partial
             if response.get("phase") == "decide":
                 response["conflicts"] = [
                     row[0]

@@ -627,6 +627,9 @@ test('a review started before migration can finish without invented scope or con
   const db = new DatabaseSync(join(directory, 'multi-agent-review', 'reviews.sqlite3'))
   db.exec(`UPDATE runs SET schema='mr_review_v1';
     DROP VIEW recurring;
+    ALTER TABLE brief_metrics DROP COLUMN applied_signals;
+    INSERT INTO brief_metrics(run_id,pass_id,brief_bytes)
+      SELECT run_id,pass_id,123 FROM passes LIMIT 1;
     ALTER TABLE runs DROP COLUMN skill_version;
     ALTER TABLE runs DROP COLUMN features;
     ALTER TABLE runs DROP COLUMN worker_budget;
@@ -637,6 +640,8 @@ test('a review started before migration can finish without invented scope or con
   db.close()
   record(id, { ...finding, scope_status: undefined })
   finish(id)
+  assert.equal(dump(id).brief_metrics[0].applied_signals, null)
+  assert.equal(dump(id).brief_metrics[0].brief_bytes, 123)
   assert.equal(dump(id).skill_version, null)
   assert.equal(dump(id).features, null)
   assert.equal(dump(id).passes[0].context_mode, null)

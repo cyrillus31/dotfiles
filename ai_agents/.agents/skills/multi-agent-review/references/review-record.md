@@ -40,11 +40,15 @@ Use `python3 -B scripts/workflow.py guide TOPIC` for one section. The coordinato
 
 ### Initial discovery
 
+For a pinned Git change set `source` to the absolute repository directory. The scheduler compares the two recorded commits. Local uncommitted edits are outside this scan. Omit the path when unavailable. Disclose a skipped scan. A patch over 2,000,000 bytes returns `scan_limit`. Scan failures leave the plan unreserved. Retry with the correct path or omit it.
+
+The first finder traces one ordinary action when `user_scenario` is on. The second finder (the first at low effort) gets at most one question per matching pattern. The switches are `test_reload` for browser test reloads, `private_import` for Python private imports and `conditional_kwargs` for conditional keyword expansions. Reload checks also require `test_quality`. These single-line patterns can miss multiline constructs. Check the actual contract before reporting an issue. The scheduler stores each worker’s list of applied names as JSON in `brief_metrics.applied_signals`. Earlier rows have null. The plan returns detected patterns in `diff_signals`. It sends no patch text.
+
 Send unique repository-relative paths and one assignment per finder in the returned budget. Use the returned specialties in order. Map permitted families in `models` to available full IDs. A missing family uses the first supplied model. Omit the map for inherited settings and disclose the limitation. Select relevant enabled checks for each `initial-N` in `checks`. Use `guide CHECK_NAME` to read a single check.
 
 ```sh
 python3 -B scripts/workflow.py plan "$RUN_ID" <<'JSON'
-{"paths":["checkout.js"],"assignments":["Check zero and missing limits"],"checks":{"initial-1":["test_quality"]}}
+{"source":"/work/checkout","paths":["checkout.js"],"assignments":["Check zero and missing limits"],"checks":{"initial-1":["test_quality"]}}
 JSON
 python3 -B scripts/workflow.py submit "$RUN_ID" <<'JSON'
 [{"pass_id":"initial-1","worker_id":"reader","status":"complete","coverage":"zero and missing limits","input_tokens_by_call":[4000,9000,6000],"candidates":[{"defect_id":"d1","location":"checkout.js:3","claim":"An explicit zero limit permits a discount"}]}]
@@ -54,6 +58,8 @@ JSON
 Between these commands, launch only the returned jobs. Send each worker its own `prompt`. Never send the dispatch object. Use distinct worker IDs. Submit observations including duplicates. Reuse the same `defect_id` for the same cause and effect. Python sets candidate IDs. Record `complete`, `partial`, `failed`, `timeout` or `cancelled`. Wait for any `pending` jobs. Never dispatch the same job twice.
 
 ### Coverage and reflection
+
+With `verify_partial_finders` enabled, the scheduler can verify existing claims when a finder returns `partial` with a worker ID, coverage and gaps. Keep these gaps in the report. The recorder still rejects `complete`. Failed, timed-out, cancelled or unidentified workers, incomplete verifiers and missing claim evidence cannot use this exception. Stop if worker isolation failed.
 
 After initial results, Python returns a private list of lesson labels. If one matters, pass `{"index":0}` to `lookup RUN_ID` for that entry. The first index is zero. Only the coordinator may inspect lessons. Check whether the preconditions still exist. Convert a relevant risk into a neutral assignment. Blind mode withholds history and notes.
 
