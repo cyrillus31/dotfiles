@@ -113,6 +113,8 @@ python3 -B scripts/benchmark.py "$cases" --score "$results"
 | `seconds` | Total elapsed review time per side across all cases and trials. |
 | `lost_cases` | Defects the baseline found in more than half its trials and the candidate missed every time. |
 
+Each review must have a distinct recorded `run_id` across cases, versions and trials. The scorer exits 2 for a missing or repeated ID. This includes older files without IDs. Keep them as historical evidence. Never invent IDs to rescore them. Distinct IDs detect copied records but cannot prove independent model behavior.
+
 **Release rule.** Use a scored run to check a change. Exit 2 means incomplete or inconclusive, including fewer than three paired trials, unresolved judgments or both versions missing all known defects. Exit 1 means regression if recall or precision fell, a case was lost, or new false alarms appeared with no baseline precision. Exit 0 on scoring means no regression detected under these rules. A preparation check also exits 0 on success and reports `model_calls: 0`. It gives no quality verdict.
 
 Require a complete scored run and inspect the evidence before claiming an improvement. Three trials are a local minimum. Small differences can be ordinary variation. See the [evidence and decision record](evidence.md) for sources and limits.

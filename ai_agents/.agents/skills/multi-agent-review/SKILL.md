@@ -1,7 +1,7 @@
 ---
 name: multi-agent-review
 metadata:
-  version: "0.7.0"
+  version: "0.7.1"
 description: Run a read-only multi-agent review of a merge request, branch or local diff. Use for independent discovery, verification, review statistics and follow-up decisions. For combined requests finish review before any separately authorized fixes.
 ---
 

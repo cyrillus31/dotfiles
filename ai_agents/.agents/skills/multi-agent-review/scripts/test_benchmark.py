@@ -23,23 +23,62 @@ HIT = {
 }
 
 
-def paired(before, after):
-    return {
-        "checkout": {"baseline": {"findings": before}, "candidate": {"findings": after}}
-    }
+def trials(before, after, count=3):
+    return [
+        {
+            "checkout": {
+                "baseline": {"run_id": f"baseline-{i}", "findings": before},
+                "candidate": {"run_id": f"candidate-{i}", "findings": after},
+            }
+        }
+        for i in range(count)
+    ]
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_scoring_requires_distinct_recorded_runs(self):
+        pairs = trials([HIT], [HIT])
+        with self.assertRaisesRegex(ValueError, "Duplicate run"):
+            benchmark.compare(CASES, pairs[:1] * 3)
+        candidate = pairs[0]["checkout"]["candidate"]
+        candidate["run_id"] = pairs[1]["checkout"]["baseline"]["run_id"]
+        with self.assertRaisesRegex(ValueError, "Duplicate run"):
+            benchmark.compare(CASES, pairs)
+        del candidate["run_id"]
+        with self.assertRaisesRegex(ValueError, "Missing run"):
+            benchmark.compare(CASES, pairs)
+
+    def test_run_ids_cannot_be_blank_or_reused_across_cases(self):
+        pair = trials([HIT], [HIT])[0]
+        second = trials([HIT], [HIT])[0]["checkout"]
+        pair["return"] = second
+        cases = {**CASES, "return": CASES["checkout"]}
+        second["baseline"]["run_id"] = " baseline-0 "
+        with self.assertRaisesRegex(ValueError, "Duplicate run"):
+            benchmark.compare(cases, [pair])
+        second["baseline"]["run_id"] = " "
+        with self.assertRaisesRegex(ValueError, "Missing run"):
+            benchmark.compare(cases, [pair])
+
     def test_worker_cost_counts_each_matched_defect_once(self):
-        trial = paired([HIT], [HIT, HIT])
-        trial["checkout"]["candidate"]["worker_usd"] = 0.25
-        summary = benchmark.compare(CASES, [trial] * 3)["metrics"]
+        pairs = trials([HIT], [HIT, HIT])
+        for pair in pairs:
+            pair["checkout"]["candidate"]["worker_usd"] = 0.25
+        summary = benchmark.compare(CASES, pairs)["metrics"]
         self.assertEqual(summary["candidate"]["worker_usd_per_matched_defect"], 0.25)
         self.assertIsNone(summary["baseline"]["worker_usd_per_matched_defect"])
 
     def test_profiles_isolate_changes_and_ignore_disabled_paths_in_blind_mode(self):
         defaults = (benchmark.SKILL / "features.yaml").read_text()
         baseline = features.settings(defaults)
+        for parent in ("user_scenario", "scenario_review"):
+            inactive = {**baseline, parent: False}
+            self.assertEqual(
+                benchmark.blind_features(inactive, "medium"),
+                benchmark.blind_features(
+                    {**inactive, "single_change_scenario": False}, "medium"
+                ),
+            )
         with tempfile.TemporaryDirectory() as temp:
             override = Path(temp) / "experiment.yaml"
             override.write_text("project_history: false\nsecond_verifier: false\n")
@@ -67,30 +106,31 @@ class BenchmarkTests(unittest.TestCase):
 
     def test_paraphrases_and_duplicate_reports_count_once(self):
         equivalent = dict(HIT, trigger="Equality at minimum")
-        trial = paired([HIT], [equivalent, equivalent])
-        summary = benchmark.compare(CASES, [trial] * 3)
+        pairs = trials([HIT], [equivalent, equivalent])
+        summary = benchmark.compare(CASES, pairs)
         self.assertEqual(summary["status"], "pass")
         self.assertEqual(summary["metrics"]["candidate"]["recall"], 1)
         self.assertIsNone(summary["metrics"]["candidate"]["worker_usd"])
 
     def test_inconclusive_for_noisy_or_missing_evidence(self):
         self.assertEqual(
-            benchmark.compare(CASES, [paired([HIT], [])])["status"], "inconclusive"
+            benchmark.compare(CASES, trials([HIT], [], count=1))["status"],
+            "inconclusive",
         )
         self.assertEqual(
-            benchmark.compare(CASES, [paired([], [])] * 3)["status"], "inconclusive"
+            benchmark.compare(CASES, trials([], []))["status"], "inconclusive"
         )
         unrelated = dict(HIT, locations="other.py:12")
-        report = benchmark.compare(CASES, [paired([HIT], [HIT, unrelated])] * 3)
+        report = benchmark.compare(CASES, trials([HIT], [HIT, unrelated]))
         self.assertEqual(report["status"], "inconclusive")
         self.assertIsNone(report["metrics"]["candidate"]["precision"])
 
     def test_lost_defects_and_extra_false_alarms_block_promotion(self):
-        lost = benchmark.compare(CASES, [paired([HIT], [])] * 3)
+        lost = benchmark.compare(CASES, trials([HIT], []))
         self.assertEqual(lost["status"], "regression")
         self.assertEqual(lost["lost_cases"], [("checkout", "minimum")])
         false_alarm = dict(HIT, defect_id="noise", judgment=False)
-        noise = benchmark.compare(CASES, [paired([HIT], [HIT, false_alarm])] * 3)
+        noise = benchmark.compare(CASES, trials([HIT], [HIT, false_alarm]))
         self.assertEqual(noise["metrics"]["candidate"]["precision"], 0.5)
         self.assertEqual(noise["status"], "regression")
 
@@ -117,6 +157,7 @@ class BenchmarkTests(unittest.TestCase):
                     ('r','extra','other','out_of_scope','minor','x','y','z','confirmed',1,0);
                 """)
                 review = benchmark.report(data, case, "low")
+                self.assertEqual(review["run_id"], "r")
                 self.assertEqual(
                     [row["defect_id"] for row in review["findings"]], ["d1"]
                 )

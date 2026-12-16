@@ -124,6 +124,8 @@ def blind_features(flags, level):
     }
     if "user_scenario" not in active:
         active -= {"scenario_review", "independent_scenarios"}
+    if "scenario_review" not in active:
+        active.discard("single_change_scenario")
     if level != "high" or "independent_verification" not in active:
         active.discard("second_verifier")
     if level == "low":
@@ -201,6 +203,7 @@ def report(database, case, level):
             (review["run_id"],),
         ).fetchone()[0]
         return {
+            "run_id": review["run_id"],
             "skill_version": dict(review).get("skill_version"),
             "features": features,
             "rules": review["rules_revision"],
@@ -335,12 +338,18 @@ def compare(cases, trials):
         any(case["expected"] for case in cases.values()),
         "Need at least one known defect",
     )
+    seen_runs = set()
     for trial in trials:
         require(set(trial) == set(cases), "Incomplete case set")
         for name, case in cases.items():
             row = {"case": name}
             for side, totals in counts.items():
                 review = trial[name][side]
+                run_id = review.get("run_id")
+                require(isinstance(run_id, str) and run_id.strip(), "Missing run ID")
+                run_id = run_id.strip()
+                require(run_id not in seen_runs, f"Duplicate run ID: {run_id}")
+                seen_runs.add(run_id)
                 if review.get("seconds") is None:
                     totals["missing_time"] += 1
                 else:

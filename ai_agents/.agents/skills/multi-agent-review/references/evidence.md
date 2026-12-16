@@ -1,6 +1,6 @@
 # Why this review skill works this way
 
-**Decision to test** — Can one bounded review catch more confirmed defects before a human opens the change? The skill gives fresh reviewers different assignments, checks each claim and records missed defects. The next test compares two versions on the same historical changes. We have no measured improvement yet.
+**Decision to test** — Can one bounded review catch more confirmed defects before a human opens the change? The skill gives fresh reviewers different assignments, checks each claim and records missed defects. A comparison on ten historical changes found no improvement in matching reported behavior problems. Each version ran once per change. Most reports had incomplete coverage.
 
 | Review metadata | Value |
 |---|---|
@@ -46,6 +46,8 @@
 | At least three paired trials and a conservative [regression rule](benchmark.md). | Catch obvious losses while the case set is small. | Revisit thresholds after measuring variation between repeated runs of the same version. |
 
 ## Release history
+
+**0.7.1** — A second edit can hide the effect of the first. With `single_change_scenario` on, the assigned finder checks the result after one change, before any corrective action. The worker budget stays fixed. The benchmark records run IDs and rejects missing or repeated IDs. Copying one pair three times could produce a false pass. The scoring fix has a regression test. The new prompt missed two technical issues that both earlier versions found in the same small comparison. One attempt per change cannot establish the cause. Keep human review.
 
 **0.7.0** — One reviewer can derive a user action independently and check concrete values that should change or stay fixed. The coordinator records [scenario evidence](review-record.md#scenario-evidence). The scheduler routes uncovered actions to spare discovery turns. The recorder keeps uncovered reviews partial. Three separate switches control these behaviors. Worker and tool limits stay fixed. Coverage measures recorded checks. A higher detection rate needs a separate comparison on unseen changes.
 

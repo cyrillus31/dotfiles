@@ -401,6 +401,8 @@ def schedule(db, command, run_id, request):
             and flags.get("scenario_review")
         ):
             cues.append("scenario_review")
+        if "scenario_review" in cues and flags.get("single_change_scenario"):
+            cues.append("single_change_scenario")
         if flags.get("scenario_coverage") and (
             assignment in missing_actions or pass_id == "initial-1"
         ):

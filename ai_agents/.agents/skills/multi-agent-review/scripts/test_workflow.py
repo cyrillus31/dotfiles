@@ -231,7 +231,8 @@ class WorkflowTests(unittest.TestCase):
             ],
         )
         self.assertEqual(coverage["scenario_gaps"], ["show item"])
-        self.call("next", {"gaps": ["show item"]})
+        gap = self.call("next", {"gaps": ["show item"]})
+        self.assertIn("vary only one input", gap["dispatch"][0]["prompt"])
         self.call("submit", [self.result("gap-1", scenarios=[passed])])
         stats = workflow.run("stats", "example/change", {})["scenario_coverage"][0]
         self.assertEqual(
@@ -257,6 +258,22 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("initial_state", gap["dispatch"][0]["prompt"])
         self.assertNotIn("ordinary action", gap["dispatch"][0]["prompt"])
         self.assertEqual(gap["scenario_gaps"], ["open list"])
+
+    def test_single_change_only_reaches_scenario_reviewers(self):
+        cue = "vary only one input"
+        for disabled in (
+            None,
+            "single_change_scenario",
+            "user_scenario",
+            "scenario_review",
+        ):
+            with self.subTest(disabled=disabled):
+                self.start(settings=f"{disabled}: false" if disabled else "")
+                plan = self.call("plan", {"assignments": ["edit", "quality"]})
+                first, technical = plan["dispatch"]
+                self.assertEqual(first["prompt"].count(cue), int(disabled is None))
+                self.assertNotIn(cue, technical["prompt"])
+                self.assertEqual(plan["remaining"], 2)
 
     def test_scenario_switches_are_independent_and_pinned(self):
         for trace in (False, True):
@@ -288,6 +305,10 @@ class WorkflowTests(unittest.TestCase):
                         self.assertEqual(
                             briefs.SIGNALS["user_scenario"] in first["prompt"],
                             not trace,
+                        )
+                        self.assertEqual(
+                            briefs.SIGNALS["single_change_scenario"] in first["prompt"],
+                            trace,
                         )
                         for flag, enabled in flags.items():
                             self.assertEqual(
@@ -662,7 +683,12 @@ class WorkflowTests(unittest.TestCase):
         metrics = export["brief_metrics"]
         self.assertEqual(
             json.loads(metrics[0]["applied_signals"]),
-            ["independent_scenarios", "scenario_review", "scenario_coverage"],
+            [
+                "independent_scenarios",
+                "scenario_review",
+                "single_change_scenario",
+                "scenario_coverage",
+            ],
         )
         self.assertEqual(json.loads(metrics[1]["applied_signals"]), sorted(patterns))
         self.start(level="low", settings="user_scenario: false", **refs)
