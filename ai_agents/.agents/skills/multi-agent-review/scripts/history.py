@@ -1,10 +1,23 @@
 """Derive a small, private checklist from this project's recorded reviews."""
 
 import sqlite3
+from pathlib import PurePosixPath
 
 
-def lessons(db: sqlite3.Connection, project: str, exclude_run: str) -> list[dict]:
+def lessons(
+    db: sqlite3.Connection, project: str, exclude_run: str, paths=()
+) -> list[dict]:
     """Recompute on access so later feedback can remove a bad recommendation."""
+    files = {PurePosixPath(path) for path in paths}
+    directories = {path.parent for path in files if len(path.parts) > 1}
+
+    def proximity(location):
+        path = PurePosixPath(location.split(":", 1)[0])
+        if path in files:
+            return 2
+        return int(path.parent in directories)
+
+    db.create_function("proximity", 1, proximity)
     rows = db.execute(
         """
         WITH history AS (
@@ -36,20 +49,25 @@ def lessons(db: sqlite3.Connection, project: str, exclude_run: str) -> list[dict
           SELECT h.*, 'gap', area.value, area.value, area.value, NULL, 4
           FROM history h, json_each(h.uncovered_areas) AS area
           WHERE area.type='text'
+        ), relevant AS (
+          SELECT e.*, coalesce((SELECT max(proximity(location)) FROM candidates c
+            WHERE c.run_id=e.run_id AND c.defect_id=e.source AND e.kind<>'gap'),0) AS relevance
+          FROM examples e
         ), ranked AS (
           SELECT *, row_number() OVER (
             PARTITION BY kind, category
-            ORDER BY priority, finished_at DESC, run_id, source
-          ) AS example_number FROM examples
+            ORDER BY relevance DESC, priority, finished_at DESC, run_id, source
+          ) AS example_number FROM relevant
         ), counts AS (
           SELECT kind, category, count(DISTINCT subject) AS subjects
           FROM examples GROUP BY kind, category
         )
         SELECT kind, category, subjects, run_id, subject, source,
+          CASE relevance WHEN 2 THEN 'file' WHEN 1 THEN 'directory' ELSE 'project' END AS match,
           substr(scenario,1,160) AS scenario, substr(evidence,1,160) AS evidence
         FROM ranked JOIN counts USING(kind,category)
         WHERE example_number=1
-        ORDER BY priority, subjects DESC, finished_at DESC, category
+        ORDER BY relevance DESC, priority, subjects DESC, finished_at DESC, category
         """,
         (project, exclude_run),
     )

@@ -1,0 +1,145 @@
+"""Offline tests for paired replay and scoring. Never contact a model or real review DB."""
+
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+import benchmark
+
+REFERENCE = {
+    "id": "minimum",
+    "file": "checkout.py",
+    "signals": [["minimum"], ["equality", "exactly", "equal to"]],
+}
+CASES = {"checkout": {"expected": [REFERENCE]}}
+HIT = {
+    "defect_id": "d1",
+    "locations": "checkout.py:12",
+    "trigger": "Subtotal exactly meets the minimum",
+    "evidence": "1000 > 1000 is false",
+    "impact": "Checkout blocked",
+}
+
+
+def paired(before, after):
+    return {
+        "checkout": {"baseline": {"findings": before}, "candidate": {"findings": after}}
+    }
+
+
+class BenchmarkTests(unittest.TestCase):
+    def test_paraphrases_and_duplicate_reports_count_once(self):
+        equivalent = dict(HIT, trigger="Equality at minimum")
+        trial = paired([HIT], [equivalent, equivalent])
+        summary = benchmark.compare(CASES, [trial] * 3)
+        self.assertEqual(summary["status"], "pass")
+        self.assertEqual(summary["metrics"]["candidate"]["recall"], 1)
+        self.assertIsNone(summary["metrics"]["candidate"]["worker_usd"])
+
+    def test_inconclusive_for_noisy_or_missing_evidence(self):
+        self.assertEqual(
+            benchmark.compare(CASES, [paired([HIT], [])])["status"], "inconclusive"
+        )
+        self.assertEqual(
+            benchmark.compare(CASES, [paired([], [])] * 3)["status"], "inconclusive"
+        )
+        unrelated = dict(HIT, locations="other.py:12")
+        report = benchmark.compare(CASES, [paired([HIT], [HIT, unrelated])] * 3)
+        self.assertEqual(report["status"], "inconclusive")
+        self.assertIsNone(report["metrics"]["candidate"]["precision"])
+
+    def test_lost_defects_and_extra_false_alarms_block_promotion(self):
+        lost = benchmark.compare(CASES, [paired([HIT], [])] * 3)
+        self.assertEqual(lost["status"], "regression")
+        self.assertEqual(lost["lost_cases"], [("checkout", "minimum")])
+        false_alarm = dict(HIT, defect_id="noise", judgment=False)
+        noise = benchmark.compare(CASES, [paired([HIT], [HIT, false_alarm])] * 3)
+        self.assertEqual(noise["metrics"]["candidate"]["precision"], 0.5)
+        self.assertEqual(noise["status"], "regression")
+
+    def test_only_fresh_blind_scoped_evidence_is_scored(self):
+        case = {"project": "shop", "scope": "checkout", "base": "base", "head": "head"}
+        with tempfile.TemporaryDirectory() as temp:
+            data = Path(temp) / "reviews.sqlite3"
+            with sqlite3.connect(data) as db:
+                db.executescript((benchmark.SKILL / "scripts/schema.sql").read_text())
+                db.executescript("""
+                    INSERT INTO runs(run_id,project,subject,round,level,scope,base_sha,head_sha,
+                        rules_revision,prior_findings_seen,status,stale)
+                    VALUES ('r','shop','change',1,'low','checkout','base','head','rules',0,'complete',0);
+                    INSERT INTO workflow(run_id,mode,phase) VALUES ('r','blind','decide');
+                    INSERT INTO passes(run_id,pass_id,role,assignment,harness,requested_model)
+                    VALUES ('r','finder','finder','limit','Codex','requested');
+                    INSERT INTO results(run_id,pass_id,status,actual_model,cost_usd)
+                    VALUES ('r','finder','complete','observed',0.25);
+                    INSERT INTO candidates VALUES
+                    ('r','c1','finder','d1','checkout.py:12','boundary'),
+                    ('r','c2','finder','extra','other.py:1','cleanup');
+                    INSERT INTO findings VALUES
+                    ('r','d1','contract','in_scope','major','exactly minimum','blocked','proof','confirmed',1,0),
+                    ('r','extra','other','out_of_scope','minor','x','y','z','confirmed',1,0);
+                """)
+                review = benchmark.report(data, case, "low")
+                self.assertEqual(
+                    [row["defect_id"] for row in review["findings"]], ["d1"]
+                )
+                self.assertEqual(review["workers"][0]["actual_model"], "observed")
+                self.assertEqual(review["worker_usd"], 0.25)
+                db.execute("UPDATE runs SET prior_findings_seen=1")
+                db.commit()
+                with self.assertRaisesRegex(ValueError, "exposed"):
+                    benchmark.report(data, case, "low")
+
+    def test_hidden_labels_and_later_fix_are_absent_from_snapshot(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp) / "history"
+            target = Path(temp) / "snapshot"
+            repo.mkdir()
+            benchmark.git(repo, "init", "-q")
+            commits = []
+            for code in [
+                "return x >= 1000",
+                "return x > minimum",
+                "return x >= minimum",
+            ]:
+                (repo / "checkout.py").write_text(code)
+                benchmark.git(repo, "add", "checkout.py")
+                benchmark.git(
+                    repo,
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "-c",
+                    "commit.gpgSign=false",
+                    "commit",
+                    "-qm",
+                    "change",
+                )
+                commits.append(benchmark.revision(repo, "HEAD"))
+            case = {
+                "repo": str(repo),
+                "base": commits[0],
+                "head": commits[1],
+                **CASES["checkout"],
+            }
+            benchmark.snapshot(case, target)
+            self.assertEqual(benchmark.revision(target, "HEAD"), commits[1])
+            self.assertIn(
+                b"return x > minimum", benchmark.git(target, "diff", *commits[:2])
+            )
+            self.assertEqual(benchmark.git(target, "ls-files"), b"checkout.py\n")
+            self.assertEqual(
+                benchmark.git(
+                    target,
+                    "cat-file",
+                    "--batch-check",
+                    data=(commits[2] + "\n").encode(),
+                ).split()[-1],
+                b"missing",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

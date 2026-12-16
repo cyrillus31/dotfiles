@@ -27,6 +27,16 @@ CREATE TABLE IF NOT EXISTS passes (
   PRIMARY KEY(run_id,pass_id)
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS review_paths (
+  run_id TEXT REFERENCES runs, path TEXT NOT NULL, PRIMARY KEY(run_id,path)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS dedicated_checks (
+  run_id TEXT, pass_id TEXT, defect_id TEXT NOT NULL,
+  PRIMARY KEY(run_id,pass_id), UNIQUE(run_id,defect_id),
+  FOREIGN KEY(run_id,pass_id) REFERENCES passes
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS results (
   run_id TEXT, pass_id TEXT, recorded_at TEXT DEFAULT CURRENT_TIMESTAMP,
   status TEXT NOT NULL CHECK(status IN ('complete','partial','failed','timeout','cancelled')),

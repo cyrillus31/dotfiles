@@ -34,11 +34,11 @@ Python reserves each batch in the local database before returning `dispatch`. La
 
 ### Initial discovery
 
-Supply one entry per initial finder in specialty order. Each entry names an area and a scenario. Map permitted model families to actual available model IDs, for example `{"sol":"gpt-6.2-sol","astra":"gpt-6.3-astra"}` if available. A missing family uses the first supplied model. With no model selection, omit the map and disclose inherited settings. The [budgets](../scripts/budgets.json) include both waves and verification.
+Supply the unique changed file names from the pinned diff in `paths`, relative to the repository root. Use the same format before the line number in each `location`. With no paths, history uses project matches only. Supply one entry per initial finder in specialty order. Each entry names an area and a scenario. Map permitted model families to actual available model IDs, for example `{"sol":"gpt-6.2-sol","astra":"gpt-6.3-astra"}` if available. A missing family uses the first supplied model. With no model selection, omit the map and disclose inherited settings. The [budgets](../scripts/budgets.json) include both waves and verification.
 
 ```sh
 python3 -B scripts/workflow.py plan "$RUN_ID" <<'JSON'
-{"assignments":["Check checkout with zero and missing coupon limits"]}
+{"paths":["checkout.js"],"assignments":["Check checkout with zero and missing coupon limits"]}
 JSON
 node scripts/review.mjs record "$RUN_ID" <<'JSON'
 [{"table":"results","pass_id":"initial-1","worker_id":"reader","status":"complete","coverage":"zero and missing limits","input_tokens_by_call":[4000,9000,6000]},
@@ -74,7 +74,15 @@ node scripts/review.mjs record "$RUN_ID" <<'JSON'
 JSON
 ```
 
-After verification, if spare turns remain, you may supply `{"corrections":["Trace refund rounding at zero"]}` instead of `{}`. Record the fresh worker's result and checks. Then call `next` with `{}` to reach `decide`. Record one finding per distinct defect.
+The example above uses low, which has no flexible turns. At medium or high, check the remaining turns after ordinary verification. With spare turns and consequential claims, replace the empty object in the last command with an ordered list of IDs wrapped in `priority`.
+
+```sh
+echo '{"priority":["d1","d2"]}' | python3 -B scripts/workflow.py next "$RUN_ID"
+```
+
+With one turn left, the scheduler assigns `correction-1` to `d1` and returns `without_dedicated_check: ["d2"]`. Every finder claim still requires ordinary verification. Send only the assigned claim to this extra verifier. Record its result and a check for the assigned ID. A dedicated check must confirm that ID before you can confirm it. Resolve conflicting evidence or leave the verdict unknown.
+
+For a disagreement without an existing claim ID, use `{"corrections":["Trace refund rounding at zero"]}` instead. Use at most one correction wave. After the wave call `next` with `{}` to reach `decide`. Record one finding per distinct defect.
 
 - **Scope.** Set `scope_status` on each finding. Use `in_scope` for the requested behavior and regressions caused by the change, `out_of_scope` for separate recommendations, and `needs_decision` for an unresolved boundary. Explain the classification in `evidence`. Keep `pre_existing` and `verdict` independent. An existing defect can be the requested fix. A true observation can still be optional. A suggestion without evidence of a defect can use `unknown` and `out_of_scope` without blocking the review. Set `reported` when shown, even in the warning section. A confirmed verdict alone never authorizes editing.
 - **Measurements.** Record the harness version on a coordinator pass when known. On return include `provider`, `actual_model`, `model_version`, `actual_effort`, `access` (api, subscription, other), `tool_calls`, `duration_seconds`, `cost_usd`, `compactions`, `context_limit_tokens`, and `output_tokens` when observed. Use null or omit unknown values. If all input counts are known, supply `input_tokens_by_call`. The recorder computes `peak_input_tokens` (9,000 above) and `total_input_tokens` (19,000). If only totals are available, set those directly. Context capacity and actual input are separate measurements.

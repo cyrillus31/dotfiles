@@ -168,6 +168,10 @@ function record(review, events) {
       requireValue(row.role === 'coordinator', 'Reserve workers through workflow.py')
     if (workflow && table === 'findings')
       requireValue(workflow.phase === 'decide', 'Finish scheduled verification first')
+    if (workflow && table === 'checks') {
+      const target = one('SELECT defect_id FROM dedicated_checks WHERE run_id=? AND pass_id=?', id, row.pass_id)
+      requireValue(!target || target.defect_id === row.defect_id, 'Dedicated verifier received another claim')
+    }
     if (table === 'findings' && (!legacy || row.scope_status != null))
       requireValue(
         ['in_scope', 'out_of_scope', 'needs_decision'].includes(row.scope_status),
@@ -210,6 +214,11 @@ function record(review, events) {
         'Unknown defect',
       )
     if (table === 'findings' && row.verdict === 'confirmed') {
+      const dedicated = one(`SELECT 1 FROM dedicated_checks d WHERE run_id=? AND defect_id=?
+        AND NOT EXISTS (SELECT 1 FROM checks k JOIN results r USING(run_id,pass_id)
+          WHERE k.run_id=d.run_id AND k.pass_id=d.pass_id AND k.defect_id=d.defect_id
+          AND k.verdict='confirmed' AND r.status='complete')`, id, row.defect_id)
+      requireValue(!dedicated, 'Dedicated check has not confirmed the claim')
       const proof = one(
         `SELECT 1 FROM checks c JOIN results r USING(run_id,pass_id)
         WHERE c.run_id=? AND c.defect_id=? AND c.verdict='confirmed' AND r.status='complete'
@@ -283,6 +292,8 @@ function finish(review, row) {
            SELECT 1 FROM checks k WHERE k.run_id=c.run_id AND k.defect_id=c.defect_id
              AND k.pass_id=v.pass_id) LIMIT 1`, id)
       requireValue(!unchecked, 'Each verifier must check every distinct finder claim')
+      requireValue(!one(`SELECT 1 FROM dedicated_checks d LEFT JOIN checks k USING(run_id,pass_id,defect_id)
+        WHERE d.run_id=? AND k.verdict IS NULL`, id), 'Missing dedicated check')
     }
     requireValue(row.stale === false || row.stale === 0, 'Check freshness first')
     requireValue(
@@ -398,6 +409,8 @@ function execute() {
   if (workflow) {
     for (const key of ['models', 'considered', 'applied']) workflow[key] = JSON.parse(workflow[key])
     output.workflow = workflow
+    workflow.paths = all('SELECT path FROM review_paths WHERE run_id=? ORDER BY path', id).map((row) => row.path)
+    workflow.dedicated_checks = all('SELECT pass_id,defect_id FROM dedicated_checks WHERE run_id=?', id)
   }
   if (output.uncovered_areas != null) output.uncovered_areas = JSON.parse(output.uncovered_areas)
   for (const table of [...primary, ...later])

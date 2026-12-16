@@ -5,7 +5,7 @@ import os
 import sqlite3
 import sys
 from contextlib import closing
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from history import lessons
 
@@ -31,9 +31,13 @@ def schedule(db, command, run_id, request):
     ).fetchone()
     require(review, "Start a standard or blind review first")
     phase = review["phase"]
+    paths = [
+        row[0]
+        for row in db.execute("SELECT path FROM review_paths WHERE run_id=?", (run_id,))
+    ]
     if review["status"] != "running":
         require(command == "reflect", "Review already frozen")
-        return {"project_lessons": lessons(db, review["project"], "")}
+        return {"project_lessons": lessons(db, review["project"], "", paths)}
 
     budget = json.loads(Path(__file__).with_name("budgets.json").read_text())[
         review["level"]
@@ -59,7 +63,9 @@ def schedule(db, command, run_id, request):
     if command == "reflect":
         require(phase == "initial", "Reflect once after initial discovery")
         hints = (
-            [] if review["mode"] == "blind" else lessons(db, review["project"], run_id)
+            []
+            if review["mode"] == "blind"
+            else lessons(db, review["project"], run_id, paths)
         )
         sources = [[hint["run_id"], hint["kind"], hint["source"]] for hint in hints]
         db.execute(
@@ -75,8 +81,21 @@ def schedule(db, command, run_id, request):
         }
 
     role, wave = "finder", None
+    priority = []
     if command == "plan":
         require(phase == "plan", "Plan already reserved")
+        paths = scenarios(request.get("paths", []))
+        require(
+            all(
+                not PurePosixPath(path).is_absolute()
+                and ".." not in PurePosixPath(path).parts
+                for path in paths
+            ),
+            "Use repository-relative paths",
+        )
+        db.executemany(
+            "INSERT INTO review_paths VALUES(?,?)", [(run_id, path) for path in paths]
+        )
         assignments = scenarios(request.get("assignments"))
         require(
             len(assignments) == len(budget["finders"]), "Wrong initial finder count"
@@ -124,8 +143,28 @@ def schedule(db, command, run_id, request):
             )
         if phase == "verify":
             role = phase = "correction"
-            assignments = scenarios(request.get("corrections"))
-            require(assignments, "Specify a concrete disagreement")
+            priority = scenarios(request.get("priority", []))
+            require(
+                not priority or not request.get("corrections"),
+                "Choose priority IDs or corrections",
+            )
+            for defect_id in priority:
+                require(
+                    db.execute(
+                        "SELECT 1 FROM candidates WHERE run_id=? AND defect_id=?",
+                        (run_id, defect_id),
+                    ).fetchone(),
+                    "Unknown defect ID",
+                )
+            assignments = (
+                [
+                    f"Independently test only claim {key}. Check the trigger and counterexamples."
+                    for key in priority[:available]
+                ]
+                if priority
+                else scenarios(request.get("corrections"))
+            )
+            require(assignments, "No flexible turn or no disagreement specified")
         else:
             require(phase != "correction", "Only one correction wave is allowed")
             gaps = scenarios(request.get("gaps"))
@@ -162,8 +201,14 @@ def schedule(db, command, run_id, request):
                 role != "finder",
             ),
         )
+        if priority:
+            db.execute(
+                "INSERT INTO dedicated_checks VALUES(?,?,?)",
+                (run_id, pass_id, priority[index]),
+            )
         dispatch.append(
             {
+                **({"defect_id": priority[index]} if priority else {}),
                 "pass_id": pass_id,
                 "role": role,
                 "assignment": assignment,
@@ -175,6 +220,7 @@ def schedule(db, command, run_id, request):
     db.execute("UPDATE workflow SET phase=? WHERE run_id=?", (phase, run_id))
     return {
         "phase": phase,
+        "without_dedicated_check": priority[available:],
         "dispatch": dispatch,
         "calls": budget["calls"],
         "words": budget["words"],

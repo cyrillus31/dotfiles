@@ -108,6 +108,37 @@ test('Python scheduler reserves four finders, at most two gaps and both verifier
   assert.equal(dump(id).passes.length, 8)
 })
 
+test('component overlap outranks recency and one spare turn checks one claim', (t) => {
+  const { start, call, record, finish, dump } = fixture(t)
+  for (const path of ['maps/reader.py', 'maps/writer.py', 'cart/reader.py']) {
+    const old = start(path).run_id
+    record(old, ...turns, { ...candidate, location: path + ':8' }, check, { ...finding, trigger: path })
+    finish(old)
+  }
+  const id = start('mr:focused', { level: 'medium', mode: 'standard' }).run_id
+  call('plan', id, { paths: ['maps/reader.py'], assignments: ['maps', 'compatibility'] })
+  record(id, result('initial-1', 'a'), result('initial-2', 'b'),
+    { ...candidate, pass_id: 'initial-1' },
+    { ...candidate, candidate_id: 'c2', defect_id: 'd2', pass_id: 'initial-2' })
+  const [hint] = call('reflect', id).coordinator_only
+  assert.deepEqual([hint.match, hint.scenario], ['file', 'maps/reader.py'])
+  call('next', id, { gaps: [] })
+  record(id, result('verify-1', 'v'), { ...check, pass_id: 'verify-1' },
+    { ...check, pass_id: 'verify-1', defect_id: 'd2' })
+  assert.throws(() => call('next', id, { priority: ['unknown'] }), /Unknown defect/)
+  const batch = call('next', id, { priority: ['d1', 'd2'] })
+  assert.deepEqual(batch.without_dedicated_check, ['d2'])
+  assert.equal(batch.dispatch[0].defect_id, 'd1')
+  assert.equal(batch.remaining, 0)
+  record(id, result('correction-1', 'isolated'))
+  call('next', id, {})
+  assert.throws(() => record(id, { ...check, pass_id: 'correction-1', defect_id: 'd2' }), /another claim/)
+  assert.throws(() => record(id, finding), /Dedicated check/)
+  record(id, { ...check, pass_id: 'correction-1' }, finding, { ...finding, defect_id: 'd2' })
+  finish(id, { uncovered_areas: [] })
+  assert.equal(dump(id).workflow.dedicated_checks[0].defect_id, 'd1')
+})
+
 test('only unused flexible turns can resolve disagreements and a failure stops dispatch', (t) => {
   const { call, start, record, finish } = fixture(t)
   const { run_id: id } = start('mr:medium', { level: 'medium', mode: 'standard' })

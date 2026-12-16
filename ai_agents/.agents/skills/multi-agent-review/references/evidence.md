@@ -1,0 +1,45 @@
+# Why this review skill works this way
+
+**Decision to test** — Can one bounded review catch more confirmed defects before a human opens the change? The skill gives fresh reviewers different assignments, checks each claim and records missed defects. The next test compares two versions on the same historical changes. We have no measured improvement yet.
+
+| Review metadata | Value |
+|---|---|
+| Audience | Engineering leads and maintainers |
+| Sources checked | 2026-12-16. Repository links below identify the revisions examined. |
+| Unit of work | One read-only review of a fixed change and its requirements |
+| Outcome | Confirmed defects within scope. Record decisions and optional improvements separately. |
+| Evidence status | Public methods, a local observation and design choices. The cited teams have not evaluated this skill. |
+| Reproduction | [Benchmark procedure](benchmark.md) · [Recording protocol](review-record.md) · [Review instructions](../SKILL.md) |
+
+## 1. What other teams actually use
+
+| Source and evidence type | Published practice | What we use and where |
+|---|---|---|
+| Google, [Elephant and Goldfish review design](https://github.com/google/elephant-goldfish-model/blob/9e9b7175c6f0ec0eaa4650d87530375bd3d6aba8/docs/designs/review.md) · public design | Fresh specialists review a design without the author's conversation. | In [SKILL.md](../SKILL.md), the coordinator keeps history (Elephant). Every finder and verifier starts fresh (Goldfish). Business rules and code quality are assignments. Either can go to a Goldfish. Applying this design to code is our adaptation. |
+| Anthropic, [code-review plugin](https://github.com/anthropics/claude-plugins-official/blob/2495147df4e7bba2ecf3365c8ddd2a5e0e3bf7c5/plugins/code-review/commands/code-review.md#L36-L58) · [version 1.0.1](https://github.com/anthropics/claude-plugins-official/blob/2495147df4e7bba2ecf3365c8ddd2a5e0e3bf7c5/plugins/code-review/.claude-plugin/plugin.json) | Four parallel reviewers split rule checks and bug detection. Separate agents validate bug claims. | [workflow.py](../scripts/workflow.py) reserves general verification for all finder claims. Spare turns give a fresh verifier one consequential claim each. [review.mjs](../scripts/review.mjs) requires that verifier's confirmation. We use no plugin code. |
+| Anthropic, [managed Code Review](https://code.claude.com/docs/en/code-review) · product documentation | The service checks, combines and ranks findings before posting them. | Group reports by defect and show the highest impact first. The public plugin and hosted service are separate products. Our report stays private. |
+| Google, [engineering review practices](https://google.github.io/eng-practices/review/reviewer/looking-for.html) · reviewer guidance | Examine unnecessary complexity and whether tests would detect a failure. | Require a concrete maintenance cost for a simplification. Ask which test would fail. Separate optional work from blocking defects. |
+| GitHub, [ReviewBench methodology](https://github.com/review-bench/ReviewBench/blob/e8321ec0d744cc948464129c46fb746b82225106/docs/METHODOLOGY.md) · open benchmark | Compare findings with reviewed reference defects. A valid additional finding can expose an incomplete reference set. | [benchmark.py](../scripts/benchmark.py) counts distinct known defects and leaves unmatched claims open for judgment. Our small local test uses different matching rules. Its scores cannot be compared with ReviewBench scores. |
+| Anthropic, [evaluating agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) · engineering guide | Repeat trials because outputs vary. Evaluate outcomes and keep regression cases. | Run the same cases on both versions. Check whether the report identifies the failure even when the words change. |
+
+## 2. What the research and local evidence support
+
+**Fixed inputs.** Jimenez et al., [SWE-bench](https://arxiv.org/abs/2310.06770), pair real issues with repository revisions and test repairs. We borrow the idea of a fixed historical starting point. Our task is finding a defect. SWE-bench measures fixing one.
+
+**Context size.** Kumar, [SWE-PRBench](https://arxiv.org/abs/2603.26130), reports lower detection with more supplied context in the tested configurations. The study changed the content as well as its length. It cannot establish an ideal token count for our projects. Record actual input tokens, the model's context limit and missing measurements separately. Compare identical cases before changing the brief.
+
+**Local observation.** In five reviews of one unchanged multi-repository change, later triage retained 15 distinct issues for action. The rounds first surfaced 6, 3, 3, 3 and 0 of them. The first round found 6 of those 15. This is a share of the issues seen across five rounds. We do not know the total number of defects. The runs did not isolate model choice, context or instructions. This observation motivated separate coverage assignments and a check for missed scenarios.
+
+## 3. Which choices are ours
+
+| Choice | Reason | Evidence that would change it |
+|---|---|---|
+| One round. At most 2, 4 or 8 worker turns. Keep model preferences in [budgets.json](../scripts/budgets.json). | Limit cost and reserve independent checks. A missed area and an extra check compete for spare turns. | Compare additional confirmed defects, false alarms, elapsed time and measured cost for each level. |
+| Python schedules work. Codex starts agents. A local SQLite file stores results. | Make limits and review stages testable. Keep project history private. | Change the storage or execution model if multiple machines need to share records. |
+| Prefer the same file, then directory, then repository in [history.py](../scripts/history.py). Hide history during blind tests. | A nearby past failure can suggest a check. It cannot confirm a current defect. | Compare standard reviews with and without those hints on unseen cases. Blind replay alone cannot measure this feature. |
+| Review only. Keep product decisions open and separate optional work. | The author controls scope and changes. | Require explicit team authorization before changing the review boundary. |
+| At least three paired trials and a conservative [regression rule](benchmark.md). | Catch obvious losses while the case set is small. | Revisit thresholds after measuring variation between repeated runs of the same version. |
+
+**Maintenance rule.** When the design changes, update the affected row, its source and its test in the same change. Record the check date. For a measured claim, include both skill revisions, case count, trial count, model settings and unresolved judgments. Keep private examples and review records outside this repository.
+
+**What would justify wider use?** On changes held back from development, compare first-round detection, false alarms and cost. Then freeze the skill's report before an independent human review of the same revision. Count additional confirmed defects by severity. These sources justify a pilot. Replacing peer review needs separate evidence.
