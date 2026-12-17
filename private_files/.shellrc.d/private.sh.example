@@ -2,3 +2,6 @@
 
 # cloud.ru Foundation Models API key (read by OpenCode)
 export CLOUD_RU_FOUNDATION_MODELS_API_KEY="replace-with-your-key"
+
+# GitLab API token (used by glab and direct GitLab API calls)
+export GITLAB_ACCESS_TOKEN="replace-with-your-token"
