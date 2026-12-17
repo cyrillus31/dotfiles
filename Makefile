@@ -14,10 +14,10 @@ CLOUD_RU_TARGETS := common shell_cloud_ru
 FEDORA_DESKTOP_TARGETS := fedora desktop terminals
 
 # Smaller reusable groups (can be stowed on their own)
-BASE_TARGETS := shell tmux vim starship private_files
+BASE_TARGETS := shell tmux herdr vim starship private_files
 TERMINALS_TARGETS := kitty alacritty
 AGENTS_TARGETS := ai_agents
-EXTRAS_TARGETS := herdr rustyvibes
+EXTRAS_TARGETS := rustyvibes
 DESKTOP_TARGETS := qtile
 CURRENT_PROFILE := .current-profile
 # Preserve the historical parent-directory destination; allow explicit overrides.
@@ -109,10 +109,10 @@ help:
 	@echo "  yandex_macbook  - Setup for Yandex MacBook ($(YANDEX_MACBOOK_TARGETS))"
 	@echo "  cloud_ru        - Setup for cloud.ru server ($(CLOUD_RU_TARGETS))"
 	@echo "  common          - Common configurations ($(COMMON_TARGETS))"
-	@echo "  base            - Shell, tmux, vim, starship and private files ($(BASE_TARGETS))"
+	@echo "  base            - Shell, tmux, herdr, vim, starship and private files ($(BASE_TARGETS))"
 	@echo "  terminals       - Kitty and Alacritty ($(TERMINALS_TARGETS))"
 	@echo "  agents          - AI agent configs ($(AGENTS_TARGETS))"
-	@echo "  extras          - Herdr and RustyVibes ($(EXTRAS_TARGETS))"
+	@echo "  extras          - RustyVibes ($(EXTRAS_TARGETS))"
 	@echo "  desktop         - Qtile window manager and Rofi ($(DESKTOP_TARGETS))"
 	@echo "  all             - Install everything"
 	@echo "  unstow          - Remove all dotfile symlinks"

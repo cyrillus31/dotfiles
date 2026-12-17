@@ -1,11 +1,19 @@
-# Dotfiles
+# 🏠 Dotfiles
+
+![Diagram: real dotfiles live in ~/dotfiles, while symlinks in ~ point back to them](docs/stow-diagram.svg)
+
+> *A computer is just a home for your files. A dotfiles repo is just a home for your computer's habits.*
 
 Personal configuration files for shell, terminals, editors, desktop, and AI agents.
 The repository is a [GNU Stow](https://www.gnu.org/software/stow/) package tree: each
 top-level directory mirrors `$HOME`, and symlinks put its files in place. The
 `Makefile` wraps Stow with named profiles, smaller groups, and maintenance targets.
 
-## Requirements
+**The short version:** your real config lives here, `$HOME` gets signposts to it,
+and `make <target>` is the switchboard. Secrets stay in one ignored file. New
+machine, same setup. 🚀
+
+## 📦 Requirements
 
 Required on every machine:
 
@@ -37,7 +45,7 @@ Other tools are needed only for the packages you actually use:
 
 `make check` additionally needs Python 3.11+, Bash, and Zsh.
 
-## Quick start
+## 🚀 Quick start
 
 Clone the repository **directly under your home directory**. Stow's default target
 is the parent of the repository, so `~/dotfiles` links into `$HOME`.
@@ -62,7 +70,7 @@ make common          # shared set only
 Or install a smaller group or a single package:
 
 ```bash
-make base       # shell, tmux, vim, starship, private files
+make base       # shell, tmux, herdr, vim, starship, private files
 make terminals  # kitty + alacritty
 make agents     # AI agent configs
 make kitty      # just one package
@@ -71,7 +79,7 @@ make kitty      # just one package
 Start a new shell after stowing shell changes. Stow reports conflicts instead of
 overwriting existing files; move them aside first.
 
-### Other checkout locations and profile checks
+### 🧪 Other checkout locations and profile checks
 
 Existing profile targets and `make update` keep their additive behavior. Stow
 still targets the checkout's parent directory by default. For a checkout located
@@ -93,7 +101,74 @@ old profile packages. Avoid concurrent profile installations (`make -j`).
 `~/.dotfiles-backup.*` directories, include directories and dangling symlinks,
 and report failures. `make backup-copy` copies instead of moving.
 
-## Private files and secrets
+## 🥋 Coach's corner: what is Stow, really?
+
+Ask yourself a very simple question: what is the actual problem we are trying to
+solve here?
+
+Most people hear "dotfiles manager" and reach for the obvious tool: copy the files
+into place. That feels productive. Yet it creates two copies of every config, and
+two copies are two sources of truth. Change one and the other drifts. Soon you are
+not managing configuration; you are managing a custody dispute between two folders.
+
+GNU Stow is a **symlink farm manager**. Its job is smaller and much sharper than
+copying: it creates symbolic links from your home directory to files that stay in
+this repository.
+
+A **symbolic link** is a signpost. It occupies a path like `~/.tmux.conf`, but the
+bytes live elsewhere. Here, they live in `~/dotfiles/tmux/.tmux.conf`. When an
+application opens `~/.tmux.conf`, the operating system follows the signpost to the
+real file in the repository. Edit through either path and you are editing the same
+file.
+
+A **Stow package** is a top-level directory whose internal layout mirrors the
+destination. The package `tmux` contains `.tmux.conf`, so Stow links it to
+`~/.tmux.conf`. The package `kitty` contains `.config/kitty/kitty.conf`, so Stow
+links it to `~/.config/kitty/kitty.conf`. The package directory is the source; the
+home directory is the map of signposts.
+
+If you remember nothing else from this section, remember this: **Stow does not
+copy files. It points at them.**
+
+### 🧭 The mechanical sequence
+
+1. **Choose the package and the target.** `make tmux` selects the `tmux` package.
+   The target defaults to the repository's parent directory (`$HOME` for
+   `~/dotfiles`), or comes from `STOW_TARGET`.
+2. **Mirror the relative path.** Stow takes every file inside the package, keeps
+   its path relative to the package root, and places the link at the same relative
+   path under the target directory.
+3. **Link, don't clone.** Missing directories are created; existing unrelated
+   files in the destination directory remain untouched. Each managed file becomes
+   a symlink pointing back into the repo.
+4. **Refresh or remove when needed.** `stow -R` refreshes links after files are
+   added or removed. `stow -D` removes the links. A conflict stops Stow; it does
+   not silently bulldoze the existing file.
+
+To save yourself from getting lost in endless variations, govern your decisions
+with one simple heuristic: **one source, many signposts.**
+
+Link, don't duplicate. Restow after changes. Let conflicts stop you instead of
+overwriting them. That one rule replaces a whole cabinet of memorized edge cases.
+
+### 🛑 Negative constraints
+
+- Resist the instinct to edit `~/.tmux.conf` as if it were an independent copy. It
+  is a signpost; edit the file in the repository and restow if needed.
+- Do not manually copy repo files over `$HOME`. That creates the second source of
+  truth Stow was meant to eliminate.
+- Do not expect Stow to install software. It links configuration; `git`, `make`,
+  and the tools in the requirements table still have to exist on the machine.
+- Do not force-add ignored secrets to "make the setup work". Real values go in
+  `private_files/.shellrc.d/private.sh`; everything tracked stays publishable.
+- Do not treat `.gitignore` and Stow's ignore files as the same thing. Git decides
+  what is tracked; Stow decides what is linked.
+
+Everything else is secondary to this one fundamental truth: **the repo holds the
+real files, `$HOME` holds the signposts, and secrets stay out of both tracked
+paths.**
+
+## 🔐 Private files and secrets
 
 Real secrets live in exactly one place: `private_files/.shellrc.d/private.sh`.
 That file is git-ignored. It is stowed to `~/.shellrc.d/private.sh` and sourced
@@ -125,7 +200,7 @@ Rules of thumb:
 - The repository's [`AGENTS.md`](AGENTS.md) tells AI agents how to check for
   leaked secrets before staging, committing, or pushing.
 
-## How it works
+## ⚙️ How it works
 
 - Each top-level directory is a Stow package that mirrors `$HOME`. For example,
   `tmux/.tmux.conf` becomes `~/.tmux.conf` and
@@ -159,7 +234,7 @@ git commit -m "..."
 git push
 ```
 
-## Codex
+## 🤖 Codex
 
 The `ai_agents` package installs Codex alongside Claude and OpenCode:
 
@@ -223,7 +298,7 @@ References: [Codex skills](https://learn.chatgpt.com/docs/build-skills),
 [MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), and
 [hooks](https://learn.chatgpt.com/docs/hooks).
 
-## Repository layout
+## 🗂️ Repository layout
 
 | Directory | Purpose |
 | --- | --- |
@@ -241,19 +316,19 @@ References: [Codex skills](https://learn.chatgpt.com/docs/build-skills),
 | `qtile` | Qtile window manager and Rofi configuration (Linux) |
 | `starship` | Starship prompt and theme switcher |
 | `tmux` | tmux configuration |
+| `herdr` | Herdr configuration (the current tmux replacement; stowed wherever tmux is) |
 | `vim` | Vim configuration |
-| `herdr` | Herdr configuration |
 | `rustyvibes` | RustyVibes keyboard sounds script and soundpacks |
 
 Supporting files: `scripts/` holds maintenance helpers (`reconcile-profile.py`,
-`setup-codex.py`), `tests/` holds isolated regression checks, and `backup.sh`
-implements the backup targets.
+`setup-codex.py`), `tests/` holds isolated regression checks, `docs/` holds the
+README artwork, and `backup.sh` implements the backup targets.
 
-## Targets
+## 🎯 Targets
 
-Run `make help` for the current list.
+Run `make help` for the current list. Pick your fighter. 🥊
 
-### Profiles
+### 🧬 Profiles
 
 | Target | Includes | Use for |
 | --- | --- | --- |
@@ -264,17 +339,17 @@ Run `make help` for the current list.
 | `yandex_macbook` | `macbook` + `shell_yandex` | macOS laptop with Yandex work config |
 | `cloud_ru` | `common` + `shell_cloud_ru` | cloud.ru work machine |
 
-### Groups
+### 🧰 Groups
 
 | Target | Includes | Use for |
 | --- | --- | --- |
-| `base` | `shell tmux vim starship private_files` | Text-only shell essentials |
+| `base` | `shell tmux herdr vim starship private_files` | Text-only shell essentials |
 | `terminals` | `kitty alacritty` | Terminal emulators |
 | `agents` | `ai_agents` | Claude Code, Codex, and OpenCode |
-| `extras` | `herdr rustyvibes` | Optional tools |
+| `extras` | `rustyvibes` | Optional extras |
 | `desktop` | `qtile` | Qtile window manager and Rofi |
 
-### Individual packages
+### 📦 Individual packages
 
 Every directory in the layout table is also a target:
 
@@ -284,7 +359,7 @@ rustyvibes shell shell_bash_fedora shell_cloud_ru shell_yandex
 shell_zsh starship tmux vim
 ```
 
-### Utility targets
+### 🛠️ Utility targets
 
 | Target | Action |
 | --- | --- |
@@ -300,3 +375,8 @@ shell_zsh starship tmux vim
 | `codex-mcp` | Import local Claude HTTP MCP declarations as Codex entries |
 | `codex-doctor` | Show the Codex version and MCP configuration |
 | `check` | Run isolated regression checks with Python `unittest` |
+
+---
+
+🛎️ **Final bell:** edit in the repo, let Stow carry the signposts, and keep the
+secrets in `private.sh`. Everything else is just decoration.
