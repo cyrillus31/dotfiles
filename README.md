@@ -1,6 +1,22 @@
-# 🏠 Dotfiles
+![dotfiles logo: one repo, many machines, zero copied secrets](docs/dotfiles-logo.svg)
 
-![Diagram: real dotfiles live in ~/dotfiles, while symlinks in ~ point back to them](docs/stow-diagram.svg)
+## 🗺️ Table of contents
+
+- [📦 Requirements](#-requirements)
+- [🚀 Quick start](#-quick-start)
+  - [🧪 Other checkout locations and profile checks](#-other-checkout-locations-and-profile-checks)
+- [🥋 Coach's corner: what is Stow, really?](#-coachs-corner-what-is-stow-really)
+- [🔐 Private files and secrets](#-private-files-and-secrets)
+- [⚙️ How it works](#-how-it-works)
+- [🤖 Codex](#-codex)
+- [🗂️ Repository layout](#-repository-layout)
+- [🎯 Targets](#-targets)
+  - [🧬 Profiles](#-profiles)
+  - [🧰 Groups](#-groups)
+  - [📦 Individual packages](#-individual-packages)
+  - [🛠️ Utility targets](#-utility-targets)
+
+---
 
 > *A computer is just a home for your files. A dotfiles repo is just a home for your computer's habits.*
 
@@ -110,6 +126,8 @@ Most people hear "dotfiles manager" and reach for the obvious tool: copy the fil
 into place. That feels productive. Yet it creates two copies of every config, and
 two copies are two sources of truth. Change one and the other drifts. Soon you are
 not managing configuration; you are managing a custody dispute between two folders.
+
+![Diagram: real dotfiles live in ~/dotfiles, while symlinks in ~ point back to them](docs/stow-diagram.svg)
 
 GNU Stow is a **symlink farm manager**. Its job is smaller and much sharper than
 copying: it creates symbolic links from your home directory to files that stay in

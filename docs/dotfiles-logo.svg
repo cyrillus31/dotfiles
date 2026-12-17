@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-labelledby="title desc">
+  <title id="title">dotfiles logo</title>
+  <desc id="desc">A home icon and a terminal window beside the word dotfiles. One repo, many machines, zero copied secrets.</desc>
+
+  <rect width="1200" height="300" rx="30" fill="#14213d"/>
+
+  <!-- Home icon -->
+  <path d="M 62 150 L 145 78 L 228 150" fill="none" stroke="#f4b942" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="88" y="145" width="114" height="92" rx="14" fill="#0f8b8d"/>
+  <rect x="127" y="181" width="36" height="56" rx="8" fill="#14213d"/>
+  <circle cx="145" cy="166" r="8" fill="#faf6ee"/>
+
+  <!-- Wordmark: the dot is the dot in dotfiles -->
+  <circle cx="276" cy="151" r="22" fill="#ef6f6c"/>
+  <text x="312" y="182" font-family="Georgia, 'Times New Roman', serif" font-size="108" font-weight="700" fill="#faf6ee">dotfiles</text>
+  <text x="316" y="234" font-family="'DejaVu Sans', Arial, sans-serif" font-size="18" fill="#f4b942">one repo · many machines · zero copied secrets</text>
+
+  <!-- Terminal card -->
+  <rect x="790" y="66" width="340" height="170" rx="16" fill="#0b1328" stroke="#2b3a5c" stroke-width="2"/>
+  <circle cx="816" cy="90" r="6" fill="#ef6f6c"/>
+  <circle cx="836" cy="90" r="6" fill="#f4b942"/>
+  <circle cx="856" cy="90" r="6" fill="#0f8b8d"/>
+  <g font-family="'DejaVu Sans Mono', monospace" font-size="21" font-weight="700">
+    <text x="814" y="132" fill="#5fd0c8">~/dotfiles</text>
+    <text x="814" y="163" fill="#f4b942">$ make life-easier</text>
+    <text x="814" y="194" fill="#faf6ee">&gt; all linked</text>
+    <text x="814" y="220" fill="#ffd1cf" font-size="16" font-weight="400"># key stays local</text>
+  </g>
+
+  <!-- Decorative dots -->
+  <circle cx="748" cy="58" r="5" fill="#0f8b8d"/>
+  <circle cx="768" cy="42" r="3" fill="#f4b942"/>
+  <circle cx="1142" cy="252" r="5" fill="#ef6f6c"/>
+  <circle cx="762" cy="258" r="4" fill="#ef6f6c"/>
+</svg>
