@@ -3,10 +3,10 @@
 # 2) add the directory to the required group of configurations below (e.g. COMMON_TARGETS)
 
 # Define the targets that correspond to directories
-STOW_DIRS := aerospace ai_agents alacritty iterm2 kitty shell shell_bash_fedora shell_yandex shell_cloud_ru starship tmux vim shell_zsh private_files rustyvibes qtile herdr
+STOW_DIRS := aerospace ai_agents alacritty iterm2 kitty shell sqlite shell_bash_fedora shell_yandex shell_cloud_ru starship tmux vim shell_zsh private_files rustyvibes qtile herdr
 
 # Define groups of configurations
-COMMON_TARGETS := shell starship tmux vim kitty rustyvibes private_files herdr ai_agents
+COMMON_TARGETS := shell sqlite starship tmux vim kitty rustyvibes private_files herdr ai_agents
 FEDORA_TARGETS := common shell_bash_fedora
 MACBOOK_TARGETS := common shell_zsh aerospace
 YANDEX_MACBOOK_TARGETS := macbook shell_yandex
@@ -14,7 +14,7 @@ CLOUD_RU_TARGETS := common shell_cloud_ru
 FEDORA_DESKTOP_TARGETS := fedora desktop terminals
 
 # Smaller reusable groups (can be stowed on their own)
-BASE_TARGETS := shell tmux herdr vim starship private_files
+BASE_TARGETS := shell sqlite tmux herdr vim starship private_files
 TERMINALS_TARGETS := kitty alacritty
 AGENTS_TARGETS := ai_agents
 EXTRAS_TARGETS := rustyvibes
@@ -109,7 +109,7 @@ help:
 	@echo "  yandex_macbook  - Setup for Yandex MacBook ($(YANDEX_MACBOOK_TARGETS))"
 	@echo "  cloud_ru        - Setup for cloud.ru server ($(CLOUD_RU_TARGETS))"
 	@echo "  common          - Common configurations ($(COMMON_TARGETS))"
-	@echo "  base            - Shell, tmux, herdr, vim, starship and private files ($(BASE_TARGETS))"
+	@echo "  base            - Shell, sqlite, tmux, herdr, vim, starship and private files ($(BASE_TARGETS))"
 	@echo "  terminals       - Kitty and Alacritty ($(TERMINALS_TARGETS))"
 	@echo "  agents          - AI agent configs ($(AGENTS_TARGETS))"
 	@echo "  extras          - RustyVibes ($(EXTRAS_TARGETS))"

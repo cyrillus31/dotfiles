@@ -54,6 +54,7 @@ Other tools are needed only for the packages you actually use:
 | `kitty`, `alacritty` | Kitty or Alacritty terminal |
 | `starship` | Starship prompt |
 | `tmux`, `vim` | tmux and Vim |
+| `sqlite` | SQLite CLI (`sqlite3`) |
 | `qtile` | Qtile and Rofi (Linux/X11) |
 | `herdr`, `rustyvibes` | Herdr and RustyVibes |
 | `iterm2`, `aerospace` | iTerm2 and AeroSpace (macOS) |
@@ -86,7 +87,7 @@ make common          # shared set only
 Or install a smaller group or a single package:
 
 ```bash
-make base       # shell, tmux, herdr, vim, starship, private files
+make base       # shell, sqlite, tmux, herdr, vim, starship, private files
 make terminals  # kitty + alacritty
 make agents     # AI agent configs
 make kitty      # just one package
@@ -321,6 +322,7 @@ References: [Codex skills](https://learn.chatgpt.com/docs/build-skills),
 | Directory | Purpose |
 | --- | --- |
 | `shell` | Shared shell entrypoint (`.shellrc.sh`, `.profile`), aliases, functions, editor/linter configs |
+| `sqlite` | SQLite CLI configuration (`.sqliterc`) |
 | `shell_bash_fedora` | Fedora Bash setup (`.bashrc`, `.bash_profile`, `.bashrc.d`) |
 | `shell_zsh` | macOS Zsh setup (`.zshrc`, `.zprofile`) |
 | `shell_cloud_ru` | Work-only cloud.ru shell and Git configuration |
@@ -361,7 +363,7 @@ Run `make help` for the current list. Pick your fighter. 🥊
 
 | Target | Includes | Use for |
 | --- | --- | --- |
-| `base` | `shell tmux herdr vim starship private_files` | Text-only shell essentials |
+| `base` | `shell sqlite tmux herdr vim starship private_files` | Text-only shell essentials |
 | `terminals` | `kitty alacritty` | Terminal emulators |
 | `agents` | `ai_agents` | Claude Code, Codex, and OpenCode |
 | `extras` | `rustyvibes` | Optional extras |
@@ -373,7 +375,7 @@ Every directory in the layout table is also a target:
 
 ```text
 aerospace ai_agents alacritty herdr iterm2 kitty private_files qtile
-rustyvibes shell shell_bash_fedora shell_cloud_ru shell_yandex
+rustyvibes shell sqlite shell_bash_fedora shell_cloud_ru shell_yandex
 shell_zsh starship tmux vim
 ```
 
