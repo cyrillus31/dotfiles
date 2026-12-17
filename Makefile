@@ -11,6 +11,14 @@ FEDORA_TARGETS := common shell_bash_fedora
 MACBOOK_TARGETS := common shell_zsh aerospace
 YANDEX_MACBOOK_TARGETS := macbook shell_yandex
 CLOUD_RU_TARGETS := common shell_cloud_ru
+FEDORA_DESKTOP_TARGETS := fedora desktop terminals
+
+# Smaller reusable groups (can be stowed on their own)
+BASE_TARGETS := shell tmux vim starship private_files
+TERMINALS_TARGETS := kitty alacritty
+AGENTS_TARGETS := ai_agents
+EXTRAS_TARGETS := herdr rustyvibes
+DESKTOP_TARGETS := qtile
 CURRENT_PROFILE := .current-profile
 # Preserve the historical parent-directory destination; allow explicit overrides.
 STOW_TARGET ?= $(abspath ..)
@@ -20,8 +28,9 @@ STOW_FLAGS ?= --ignore='(^|/)(README[^/]*|\.DS_Store|[^/]*\.example)$$'
 # Default target when running just 'make'
 .PHONY: default
 default:
-	@echo "Please specify a target: fedora, macbook, yandex_macbook, cloud_ru, or a specific config"
-	@echo "Available configs: $(STOW_DIRS)"
+	@echo "Please specify a target: fedora, fedora_desktop, macbook, yandex_macbook, cloud_ru, common"
+	@echo "Or a group: base, terminals, agents, extras, desktop"
+	@echo "Or a specific config: $(STOW_DIRS)"
 
 update:
 	@$(MAKE) $(shell cat $(CURRENT_PROFILE) || echo "update_fail")
@@ -30,7 +39,8 @@ update_fail:
 	@echo "'$(CURRENT_PROFILE)' file doesn't exist"
 
 # Define phony targets to avoid conflicts with directory names
-.PHONY: $(STOW_DIRS) common fedora macbook yandex_macbook cloud_ru backup all
+.PHONY: $(STOW_DIRS) common fedora fedora_desktop macbook yandex_macbook cloud_ru
+.PHONY: base terminals agents extras desktop backup all
 
 # Rule for all stow directories - automatically generated
 $(filter-out ai_agents,$(STOW_DIRS)):
@@ -66,6 +76,25 @@ yandex_macbook: $(YANDEX_MACBOOK_TARGETS)
 cloud_ru: $(CLOUD_RU_TARGETS)
 	@echo 'cloud_ru' > $(CURRENT_PROFILE)
 
+fedora_desktop: $(FEDORA_DESKTOP_TARGETS)
+	@echo 'fedora_desktop' > $(CURRENT_PROFILE)
+
+# Granular groups
+base: $(BASE_TARGETS)
+	@echo 'base' > $(CURRENT_PROFILE)
+
+terminals: $(TERMINALS_TARGETS)
+	@echo 'terminals' > $(CURRENT_PROFILE)
+
+agents: $(AGENTS_TARGETS)
+	@echo 'agents' > $(CURRENT_PROFILE)
+
+extras: $(EXTRAS_TARGETS)
+	@echo 'extras' > $(CURRENT_PROFILE)
+
+desktop: $(DESKTOP_TARGETS)
+	@echo 'desktop' > $(CURRENT_PROFILE)
+
 # Install everything
 all: $(STOW_DIRS)
 
@@ -75,11 +104,18 @@ help:
 	@echo "Available targets:"
 	@echo "  update          - Re-stow files as per last target picked (stored in $(CURRENT_PROFILE))"
 	@echo "  fedora          - Setup for Fedora ($(FEDORA_TARGETS))"
+	@echo "  fedora_desktop  - Fedora with the Qtile desktop and both terminals ($(FEDORA_DESKTOP_TARGETS))"
 	@echo "  macbook         - Setup for MacBook ($(MACBOOK_TARGETS))"
 	@echo "  yandex_macbook  - Setup for Yandex MacBook ($(YANDEX_MACBOOK_TARGETS))"
 	@echo "  cloud_ru        - Setup for cloud.ru server ($(CLOUD_RU_TARGETS))"
 	@echo "  common          - Common configurations ($(COMMON_TARGETS))"
+	@echo "  base            - Shell, tmux, vim, starship and private files ($(BASE_TARGETS))"
+	@echo "  terminals       - Kitty and Alacritty ($(TERMINALS_TARGETS))"
+	@echo "  agents          - AI agent configs ($(AGENTS_TARGETS))"
+	@echo "  extras          - Herdr and RustyVibes ($(EXTRAS_TARGETS))"
+	@echo "  desktop         - Qtile window manager and Rofi ($(DESKTOP_TARGETS))"
 	@echo "  all             - Install everything"
+	@echo "  unstow          - Remove all dotfile symlinks"
 	@echo "  backup          - Run backup script"
 	@echo "  dry-run PROFILE=common - Preview a profile without writing state"
 	@echo "  reconcile PROFILE=... - Explicitly remove obsolete profile links"

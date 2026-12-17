@@ -1,3 +1,4 @@
 #!/bin/bash
 
-export SOME_TOKEN="token_value"
+# cloud.ru Foundation Models API key (read by OpenCode)
+export CLOUD_RU_FOUNDATION_MODELS_API_KEY="replace-with-your-key"

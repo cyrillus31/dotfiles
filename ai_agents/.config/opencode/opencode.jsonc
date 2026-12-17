@@ -1,0 +1,81 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "shell": "/bin/bash",
+	"providers": {
+		"cloud_ru": {
+			"name": "cloud.ru",
+			"env": ["CLOUD_RU_FOUNDATION_MODELS_API_KEY"],
+			"package": "@opencode/ai/providers/openai-compatible",
+			"settings": {
+				"baseURL": "https://foundation-models.api.cloud.ru/v1",
+				"apiKey": "{env:CLOUD_RU_FOUNDATION_MODELS_API_KEY}"
+			},
+			"models": {
+					"deepseek-ai/DeepSeek-V4.1-Flash-Latest": {
+							"name": "DeepSeek-V4.1-Flash (24/122 rub)",
+							"description": "Fast and cost-efficient LLM by DeepSeek. Good balance of speed and quality for general coding and chat. Supports Function Calling, Structured Output, and Reasoning. 1M context. Great for everyday dev work."
+					},
+					"Qwen/Qwen3-Coder-Next": {
+							"name": "Qwen3-Coder-Next (122/244 rub)",
+							"description": "Code-focused LLM by Alibaba Cloud. Strong at code generation, refactoring, and debugging. Supports Function Calling and Structured Output. 262K context. Best for coding tasks in opencode."
+					},
+					"deepseek-ai/DeepSeek-V4-Pro": {
+							"name": "DeepSeek-V4-Pro (183/732 rub)",
+							"description": "High-end model by DeepSeek. Supports Function Calling, Structured Output, and Reasoning. 1M context — the largest available. Best for complex multi-step reasoning, large codebases, and deep analysis. Premium price."
+					},
+					"openai/gpt-oss-120b": {
+							"name": "gpt-oss-120b (16/61 rub)",
+							"description": "Open-weight 120B model by OpenAI. Supports Function Calling, Structured Output, and Reasoning. 131K context. Solid general-purpose model for coding and analysis at a low price point."
+					},
+					"zai-org/GLM-4.7": {
+							"name": "GLM-4.7 (102/389 rub)",
+							"description": "General-purpose LLM by Zhipu AI. Supports Function Calling, Structured Output, and Reasoning. 203K context. Strong at coding and multi-step tasks. Note: not recommended for MCP server workflows."
+					},
+					"moonshotai/Kimi-K2.6": {
+							"name": "Kimi-K2.6 (176/726 rub)",
+							"description": "Large model by Moonshot AI. Supports Function Calling, Structured Output, Reasoning, and Vision (image input). 262K context. Strong at complex reasoning and multimodal tasks."
+					},
+					"MiniMaxAI/MiniMax-M3": {
+							"name": "MiniMax-M3",
+							"description": "Latest model by MiniMax. Supports Function Calling, Structured Output, and Reasoning. 524K context — very large. Strong for long-document analysis and complex coding workflows."
+					},
+					"MiniMaxAI/MiniMax-M2.5": {
+							"name": "MiniMax-M2.5",
+							"description": "General-purpose LLM by MiniMax. Supports Function Calling, Structured Output, and Reasoning. 197K context. Good for coding, analysis, and multi-step tasks."
+					},
+					"Qwen/Qwen3.6-35B-A3B": {
+							"name": "Qwen3.6-35B-A3B (220/329 rub)",
+							"description": "Mid-size MoE model by Alibaba Cloud (35B total, 3B active). Supports Function Calling, Structured Output, Reasoning, and Vision. 262K context. Good balance of quality and cost."
+					},
+					"Qwen/Qwen3.5-397B-A17B": {
+							"name": "Qwen3.5-397B-A17B (915/1086 rub)",
+							"description": "Very large MoE model by Alibaba Cloud (397B total, 17B active). Supports Function Calling, Structured Output, Reasoning, and Vision. 262K context. Top-tier quality for complex tasks. Premium price."
+					},
+					"openai/gpt-oss-20b": {
+							"name": "gpt-oss-20b (6/28 rub)",
+							"description": "Small open-weight 20B model by OpenAI. Cheapest option. Supports Function Calling and Structured Output. Best for lightweight tasks, autocomplete, and simple code snippets."
+					},
+					"openai/gpt-5.4-nano": {
+							"name": "GPT-5.4-Nano (39/246 rub)",
+							"description": "Compact model by OpenAI. Fast responses, lower cost per token. Good for quick completions, simple refactors, and high-volume tasks where latency matters."
+					},
+					"hivetrace/HiveTraceGuard-Pro": {
+							"name": "HiveTraceGuard-Pro",
+							"description": "Specialized model by HiveTrace. Supports Function Calling and Structured Output. 41K context. Designed for security and code review tasks."
+					},
+					"ai-sage/GigaChat3.5-432B-A28B": {
+							"name": "GigaChat3.5-432B-A28B",
+							"description": "Large MoE model by Sber (432B total, 28B active params). Strong general-purpose model with Function Calling and Structured Output. 262K context. Good for complex reasoning and Russian-language tasks."
+					},
+					"ai-sage/GigaChat3-10B-A1.8B": {
+							"name": "GigaChat3-10B-A1.8B (12/12 rub)",
+							"description": "Lightweight MoE model by Sber (10B total, 1.8B active params). Very fast and cheap. Supports Function Calling and Structured Output. 262K context. Good for quick tasks and Russian-language content."
+					},
+					"GigaChat/GigaChat-2-Max": {
+							"name": "GigaChat-2-Max",
+							"description": "Flagship model by Sber. 131K context. Strong in Russian language understanding and generation. No Function Calling or Structured Output support."
+					}
+			}
+		}
+	}
+}
