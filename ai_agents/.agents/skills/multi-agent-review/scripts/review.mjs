@@ -90,7 +90,8 @@ function projectNotes(project) {
   }
 }
 
-function start({ mode, ...row }) {
+function start({ mode, series_round = 1, ...row }) {
+  requireValue(Number.isSafeInteger(series_round) && series_round > 0, 'Expected a positive series_round')
   const { project, subject } = row
   const supplied = [
     'project',
@@ -124,7 +125,7 @@ function start({ mode, ...row }) {
   )
   const loader = fileURLToPath(new URL('features.py', import.meta.url))
   const override = join(directory, 'var', 'features.yaml')
-  const config = JSON.parse(execFileSync('python3', ['-B', loader, row.level, override], { encoding: 'utf8' }))
+  const config = JSON.parse(execFileSync('python3', ['-B', loader, row.level, override, String(series_round)], { encoding: 'utf8' }))
   const hint = mode === 'blind' || !config.features.recurring_focus ? null : one(
     'SELECT category,subjects FROM recurring WHERE project=? AND subjects>=2 ORDER BY subjects DESC,category LIMIT 1',
     project,
@@ -162,6 +163,26 @@ function start({ mode, ...row }) {
   return { ...info, ...notes, ...(mode ? {} : { focus, focus_count }) }
 }
 
+function checkAlternate(result, events) {
+  if ('alternate_na' in result) {
+    const reason = result.alternate_na
+    requireValue(typeof reason === 'string' && reason.trim(), 'Cite the constraint that rules out another state')
+    result.coverage = [result.coverage, 'No alternate state: ' + reason].filter(Boolean).join('\n')
+    delete result.alternate_na
+    return
+  }
+  const cases = events.filter(e => e.table === 'scenario_checks' && e.pass_id === result.pass_id)
+  const first = one('SELECT scenario FROM scenario_plans WHERE run_id=? AND priority=0 AND case_input IS NOT NULL', id)
+  const primary = first ? cases.find(e => e.scenario === first.scenario) : cases[0]
+  requireValue(primary && cases.some(other => {
+    if (primary.action !== other.action) return false
+    const a = primary.initial_state ?? {}
+    const b = other.initial_state ?? {}
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+    return [...keys].filter(k => !isDeepStrictEqual(a[k], b[k])).length === 1
+  }), 'Supply two cases with the same action and one changed initial field, or cite alternate_na')
+}
+
 function record(review, events) {
   const legacy = review.schema === 'mr_review_v1'
   const workflow = one('SELECT * FROM workflow WHERE run_id=?', id)
@@ -182,6 +203,9 @@ function record(review, events) {
       requireValue(row.role === 'coordinator', 'Reserve workers through workflow.py')
     if (workflow && table === 'findings')
       requireValue(workflow.phase === 'decide', 'Finish scheduled verification first')
+    if (table === 'results' && workflow?.phase === 'initial' && review.level === 'high' &&
+        review.features?.alternate_states && review.features.scenario_coverage &&
+        row.pass_id === 'initial-1' && row.status === 'complete') checkAlternate(row, events)
     if (table === 'scenario_checks') {
       requireValue(review.features?.scenario_coverage && workflow &&
         ['initial', 'gap'].includes(workflow.phase), 'Scenario coverage unavailable')
@@ -194,8 +218,20 @@ function record(review, events) {
       const paired = review.features.revision_comparison && !review.local_diff_hash &&
         [review.base_sha, review.head_sha].every((sha) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha))
       const plan = one('SELECT case_input FROM scenario_plans WHERE run_id=? AND scenario=?', id, row.scenario)
-      if (plan?.case_input) {
-        const planned = JSON.parse(plan.case_input)
+      if (workflow.phase === 'gap' && review.level === 'high' && review.features.alternate_states) {
+        const blocked = one(`SELECT initial_state,action FROM scenario_checks
+          WHERE run_id=? AND pass_id='initial-1' AND scenario=? AND status='blocked'`, id, row.scenario)
+        if (blocked) requireValue(row.action === blocked.action && isDeepStrictEqual(row.initial_state, JSON.parse(blocked.initial_state)),
+          'Recheck the blocked initial state and action')
+      }
+      const planned = plan?.case_input && JSON.parse(plan.case_input)
+      if ((planned?.goal && row.status !== 'blocked') ||
+          (review.features.outcome_contract && row.basis !== undefined)) {
+        requireValue(typeof row.basis === 'string' && row.basis.trim(), 'Supply the basis for the expected outcome')
+        row.evidence = 'Basis — ' + row.basis.trim() + '\n' + row.evidence
+        delete row.basis
+      }
+      if (planned) {
         requireValue(row.action === planned.action && isDeepStrictEqual(row.initial_state, planned.initial_state),
           'Scenario input must match the planned initial state and action')
       }
@@ -369,6 +405,14 @@ function finish(review, row) {
       if (review.features?.scenario_coverage) {
         const gaps = scenarioGaps()
         requireValue(!gaps.length, 'Uncovered scenarios require evidence or partial status: ' + gaps.join(', '))
+        if (review.features.recheck_success) {
+          const missing = one(`SELECT p.assignment FROM passes p
+            JOIN scenario_plans s ON s.run_id=p.run_id AND s.scenario=p.assignment
+            WHERE p.run_id=? AND p.discovery_wave='gap' AND json_extract(s.case_input,'$.goal') IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM scenario_checks c WHERE c.run_id=p.run_id
+                AND c.pass_id=p.pass_id AND c.scenario=s.scenario AND c.status<>'blocked') LIMIT 1`, id)
+          requireValue(!missing, 'Missing independent scenario check: ' + missing?.assignment)
+        }
       }
       if (review.features?.independent_verification === false) {
         const missing = one(`SELECT 1 FROM candidates c WHERE c.run_id=? AND NOT EXISTS (

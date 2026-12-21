@@ -57,6 +57,300 @@ class WorkflowTests(unittest.TestCase):
             **rows,
         }
 
+    def test_outcome_recheck_is_blind_and_preserves_verifier_budget(self):
+        for enabled in (True, False):
+            self.start(
+                "high",
+                "blind",
+                base_sha="a" * 40,
+                head_sha="b" * 40,
+                settings="recheck_success: " + str(enabled).lower(),
+            )
+            case = {
+                "scenario": "resume export",
+                "initial_state": {"jobs": 0},
+                "action": "start export then reconnect",
+                "goal": "obtain the requested file",
+            }
+            jobs = self.call(
+                "plan",
+                {
+                    "assignments": ["read", "cost", "cleanup", "compare"],
+                    "checks": {"initial-2": ["simplification"]},
+                    "scenarios": [case],
+                },
+            )["dispatch"]
+            for signal, owner in [
+                ("base_rules", 1),
+                ("design_review", 1),
+                ("interaction_parity", 3),
+            ]:
+                self.assertEqual(
+                    [
+                        i
+                        for i, j in enumerate(jobs)
+                        if briefs.SIGNALS[signal] in j["prompt"]
+                    ],
+                    [owner],
+                )
+            self.assertIn(briefs.SIGNALS["outcome_contract"], jobs[0]["prompt"])
+            observed = {
+                "scenario": case["scenario"],
+                "initial_state": case["initial_state"],
+                "action": case["action"],
+                "status": "passed",
+                "expected": {"ready": True},
+                "actual": {"ready": True},
+                "base_actual": {"ready": False},
+                "base_evidence": "base blocks at entry",
+                "evidence": "head writes file",
+            }
+            rows = [
+                self.result(
+                    "initial-1",
+                    scenarios=[observed],
+                    alternate_na="single fixed fixture",
+                ),
+                *[self.result(f"initial-{i}") for i in range(2, 5)],
+            ]
+            with self.assertRaisesRegex(ValueError, "basis"):
+                self.call("submit", rows)
+            observed["basis"] = "private first assessment"
+            rows[1]["scenarios"] = [
+                dict(observed, scenario="retry export", basis="independent retry contract")
+            ]
+            self.call("submit", rows)
+            saved = self.call("export")["scenario_checks"]
+            retry = next(row for row in saved if row["scenario"] == "retry export")
+            self.assertIn("independent retry contract", retry["evidence"])
+            wave = self.call("next")
+            if enabled:
+                self.assertEqual(wave["phase"], "gap")
+                (job,) = wave["dispatch"]
+                self.assertEqual(job["scenario_cases"], [case])
+                self.assertIn(briefs.SIGNALS["recheck_success"], job["prompt"])
+                self.assertNotIn(observed["evidence"], job["prompt"])
+                self.assertNotIn(observed["basis"], job["prompt"])
+                failed = dict(
+                    observed,
+                    basis="export contract",
+                    status="failed",
+                    defect_id="lost",
+                    actual={"ready": False},
+                    evidence="temporary file removed",
+                )
+                wave = self.call(
+                    "submit",
+                    [
+                        self.result(
+                            "gap-1",
+                            scenarios=[failed],
+                            candidates=[
+                                {
+                                    "defect_id": "lost",
+                                    "location": "export.py:8",
+                                    "claim": "No file after reconnect",
+                                }
+                            ],
+                        )
+                    ],
+                )
+                self.assertIn("No file after reconnect", wave["dispatch"][0]["prompt"])
+            self.assertEqual(wave["phase"], "verify")
+            self.assertEqual(len(wave["dispatch"]), 2)
+
+    def test_missing_independent_result_keeps_review_partial(self):
+        self.start("high", "blind", base_sha="a" * 40, head_sha="b" * 40)
+        case = {
+            "scenario": "download",
+            "initial_state": {"files": 1},
+            "action": "open file",
+        }
+        self.call(
+            "plan",
+            {
+                "assignments": ["read", "cost", "cleanup", "compare"],
+                "scenarios": [{**case, "goal": "read the file"}],
+            },
+        )
+        observed = {
+            **case,
+            "basis": "download contract",
+            "status": "passed",
+            "expected": {"ok": True},
+            "actual": {"ok": True},
+            "base_actual": {"ok": True},
+            "base_evidence": "base handler",
+            "evidence": "head handler",
+        }
+        self.call(
+            "submit",
+            [
+                self.result(
+                    "initial-1", scenarios=[observed], alternate_na="single fixture"
+                ),
+                *[self.result(f"initial-{i}") for i in range(2, 5)],
+            ],
+        )
+        wave = self.call("next", {"gaps": ["resource limit"]})
+        self.assertEqual(
+            [job["assignment"] for job in wave["dispatch"]],
+            ["resource limit", "download"],
+        )
+        self.call("submit", [self.result("gap-1"), self.result("gap-2")])
+        self.call("submit", [self.result("verify-1"), self.result("verify-2")])
+        with self.assertRaisesRegex(ValueError, "Missing independent scenario check"):
+            self.call(
+                "finish",
+                {
+                    "status": "complete",
+                    "coverage": "files",
+                    "stale": False,
+                    "uncovered_areas": [],
+                },
+            )
+
+    def test_new_checks_can_be_disabled(self):
+        keys = ["outcome_contract", "interaction_parity", "base_rules", "design_review"]
+        self.start(
+            "high",
+            "blind",
+            settings="\n".join(f"{k}: false" for k in keys),
+            base_sha="a" * 40,
+            head_sha="b" * 40,
+        )
+        plan = {
+            "assignments": ["read", "cost", "cleanup", "compare"],
+            "checks": {"initial-2": ["simplification"]},
+        }
+        with self.assertRaisesRegex(ValueError, "Supply scenario"):
+            self.call(
+                "plan",
+                dict(
+                    plan,
+                    scenarios=[
+                        {
+                            "scenario": "export",
+                            "initial_state": {"n": 1},
+                            "action": "export",
+                            "goal": "save",
+                        }
+                    ],
+                ),
+            )
+        for job in self.call("plan", plan)["dispatch"]:
+            for key in keys:
+                self.assertNotIn(briefs.SIGNALS[key], job["prompt"])
+
+    def test_high_profiles_are_request_relative_and_isolated(self):
+        roles = ["outcomes", "resources", "lifecycle", "parity"]
+        for number, focus in enumerate(
+            ["correctness", "cost", "recovery", "correctness"], 1
+        ):
+            info = self.start("high", "blind", series_round=number)
+            self.assertEqual(info["budget"]["profile"], focus)
+            self.assertEqual(info["budget"]["turns"], 8)
+            self.assertEqual(info["budget"]["calls"], 20)
+            self.assertEqual(info["budget"]["words"], 500)
+            self.assertEqual(len(info["specialties"]), 4)
+            jobs = self.call("plan", {"assignments": roles})["dispatch"]
+            self.assertEqual(len(jobs), 4)
+            for role, job in zip(roles, jobs):
+                self.assertEqual(job["fork_turns"], "none")
+                self.assertIn(briefs.SIGNALS[focus], job["prompt"])
+                for key in roles:
+                    self.assertEqual(briefs.SIGNALS[key] in job["prompt"], key == role)
+        self.assertEqual(self.start("high")["budget"]["profile"], "correctness")
+        with self.assertRaisesRegex(ValueError, "positive series_round"):
+            self.start("high", series_round=0)
+
+    def test_high_requires_one_changed_state_or_documented_limit(self):
+        self.start("high", "blind", base_sha="a" * 40, head_sha="b" * 40)
+        case = {
+            "action": "read file",
+            "initial_state": {"status": "ready", "exists": True},
+            "scenario": "file present",
+        }
+        jobs = self.call(
+            "plan",
+            {
+                "assignments": ["read", "cost", "cleanup", "compare"],
+                "scenarios": [case],
+            },
+        )["dispatch"]
+        self.assertIn(briefs.SIGNALS["alternate_states"], jobs[0]["prompt"])
+        self.assertNotIn("if budget permits", jobs[0]["prompt"])
+        primary = {
+            **case,
+            "expected": {"ok": True},
+            "actual": {"ok": True},
+            "base_actual": {"ok": True},
+            "status": "passed",
+            "base_evidence": "base.py:4",
+            "evidence": "head.py:4",
+        }
+        other = {
+            **primary,
+            "scenario": "file absent",
+            "initial_state": {"status": "ready", "exists": False},
+        }
+        for cases in (
+            [primary],
+            [primary, {**primary, "scenario": "duplicate"}],
+            [primary, {**other, "action": "delete file"}],
+            [
+                primary,
+                {**other, "initial_state": {"status": "deleted", "exists": False}},
+            ],
+        ):
+            with self.assertRaisesRegex(ValueError, "one changed initial field"):
+                self.call("submit", [self.result("initial-1", scenarios=cases)])
+        self.assertEqual(self.call("export")["results"], [])
+        blocked = {
+            **other,
+            "status": "blocked",
+            "actual": None,
+            "base_actual": None,
+            "evidence": "Missing storage configuration",
+        }
+        coverage = self.call(
+            "submit",
+            [
+                self.result("initial-1", scenarios=[primary, blocked]),
+                *[self.result(f"initial-{i}") for i in range(2, 5)],
+            ],
+        )
+        self.assertEqual(coverage["scenario_gaps"], ["file absent"])
+        gap = self.call("next")["dispatch"][0]
+        self.assertEqual(gap["assignment"], "file absent")
+        self.assertEqual(
+            gap["scenario_cases"][0]["initial_state"], other["initial_state"]
+        )
+        self.assertNotIn(blocked["evidence"], gap["prompt"])
+        wrong = {**primary, "scenario": other["scenario"]}
+        with self.assertRaisesRegex(ValueError, "blocked initial state"):
+            self.call("submit", [self.result("gap-1", scenarios=[wrong])])
+        checked = {
+            **other,
+            "expected": {"ok": False},
+            "actual": {"ok": False},
+            "base_actual": {"ok": False},
+        }
+        result = self.call("submit", [self.result("gap-1", scenarios=[checked])])
+        self.assertEqual(result["scenario_gaps"], [])
+
+    def test_high_controls_can_be_disabled(self):
+        info = self.start(
+            "high",
+            settings="technical_specialties: false\nround_profiles: false\nalternate_states: false",
+        )
+        self.assertNotIn("profile", info["budget"])
+        self.assertEqual(info["specialties"][1], "Code quality and callers")
+        jobs = self.call("plan", {"assignments": info["specialties"]})["dispatch"]
+        self.assertNotIn(briefs.SIGNALS["alternate_states"], jobs[0]["prompt"])
+        self.assertNotIn(briefs.SIGNALS["resources"], jobs[1]["prompt"])
+        self.call("submit", [self.result("initial-1")])
+
     def test_private_plan_drives_gap_without_spending_verifier_turn(self):
         self.start(mode="blind")
         planned = ["change shipping day", "cancel an edit"]
@@ -932,7 +1226,10 @@ class WorkflowTests(unittest.TestCase):
                 "revision_comparison",
             ],
         )
-        self.assertEqual(json.loads(metrics[1]["applied_signals"]), sorted(patterns))
+        self.assertEqual(
+            json.loads(metrics[1]["applied_signals"]),
+            sorted(patterns) + ["base_rules", "interaction_parity"],
+        )
         self.start(level="low", settings="user_scenario: false", **refs)
         brief = self.call("plan", {"assignments": ["edit"], "source": str(repo)})[
             "dispatch"

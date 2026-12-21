@@ -17,6 +17,14 @@ CHECKS = {
     "production_settings": "Effective production settings — which values apply after defaults, overrides and feature flags? Identify missing evidence.",
 }
 SWITCHES = set(CHECKS) | {
+    "outcome_contract",
+    "recheck_success",
+    "interaction_parity",
+    "design_review",
+    "base_rules",
+    "technical_specialties",
+    "alternate_states",
+    "round_profiles",
     "user_scenario",
     "scenario_review",
     "behavior_inventory",
@@ -93,7 +101,21 @@ def budget_for(level, flags):
     return budget
 
 
-def configuration(level, override):
+HIGH_SPECIALTIES = {
+    "outcomes": "User actions, business rules and boundary cases",
+    "resources": "SQL, performance and work per caller",
+    "lifecycle": "Data integrity, lifecycle and recovery",
+    "parity": "Equivalent operations and behavioral regressions",
+}
+
+PROFILES = {
+    "correctness": "Prioritize ordinary caller actions and observable outcomes.",
+    "cost": "Prioritize work done for small results on large inputs and repeated calls.",
+    "recovery": "Prioritize unusual reachable states, recovery and equivalent operations.",
+}
+
+
+def configuration(level, override, series_round=1):
     flags = settings(
         (ROOT / "features.yaml").read_text(), override if override.exists() else None
     )
@@ -115,6 +137,11 @@ def configuration(level, override):
             "Cross-cutting regressions",
         ],
     }
+    if level == "high":
+        if flags["technical_specialties"]:
+            specialties[4] = list(HIGH_SPECIALTIES.values())
+        if flags["round_profiles"]:
+            budget["profile"] = list(PROFILES)[(series_round - 1) % len(PROFILES)]
     return {
         "features": flags,
         "budget": budget,
@@ -127,6 +154,14 @@ def configuration(level, override):
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(configuration(sys.argv[1], Path(sys.argv[2]))))
+        print(
+            json.dumps(
+                configuration(
+                    sys.argv[1],
+                    Path(sys.argv[2]),
+                    int(sys.argv[3]) if len(sys.argv) > 3 else 1,
+                )
+            )
+        )
     except (OSError, KeyError, ValueError) as error:
         sys.exit(str(error))

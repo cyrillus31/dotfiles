@@ -30,6 +30,8 @@ python3 -B scripts/workflow.py start <<'JSON'
 JSON
 ```
 
+For requested High repeats, set `series_round` to 1, 2, 3 in order for each subject. Restart at 1 for each new request. The default is 1. With `round_profiles`, `budget.profile` cycles through correctness, cost and recovery. Use `round_focus` to vary the ranked inputs. The recorder stores the profile in `runs.worker_budget`. The historical `round` counter and previous findings do not select the profile. Each run still requires a separate request or an explicit repeat count.
+
 Always specify `mode`. Use `standard` for ordinary reviews or `blind` to withhold project history and notes until the review is frozen. The Python entry point defaults to standard and medium. The low-level Node interface still supports older records. Keep the returned `run_id` as `RUN_ID` for the commands below. Record full revision IDs in real runs. For local changes supply `local_diff_hash`. Add `issue_key`, `diff_version_id`, `files_changed`, `additions`, `deletions`, `merged_tree`, `tested_sha`, and `pipeline_id` when known. The recorder reads `metadata.version` from SKILL.md, stores it as `runs.skill_version` and returns it from `start`. The `rules_revision` hash identifies the exact rule files. Older runs have a null version. Timestamps use UTC.
 
 The `focus` value is the most frequent eligible category in this project, or null. `focus_count` counts distinct subjects. The threshold is two. Only complete, fresh rounds count. Each subject counts once per category regardless of duplicate comments or repeat rounds. A recorded human verdict overrides the review verdict for that finding. Confirmed misses from comparable reviews also count. Open questions, pre-existing issues and `other` never select a focus. This measures frequency in reviewed changes. It cannot establish the cause of a defect or the best model.
@@ -39,6 +41,8 @@ The `focus` value is the most frequent eligible category in this project, or nul
 Use `python3 -B scripts/workflow.py guide TOPIC` for one section. The coordinator supplies judgments. Python creates the worker prompts and moves the schedule forward. The recorder stores each submitted batch in one transaction. If an interruption occurs after recording, check `export` before retrying. Call `advance RUN_ID` only to resume an already recorded wave.
 
 ### Initial discovery
+
+With four specialized High finders and `technical_specialties`, assign caller outcomes, SQL or other resource costs, data lifecycle and equivalent operations in order. Check only paths reachable within scope. For example, if a caller exists only in a dependent change, inspect that caller as context. Do not spend a spare turn looking for an excluded endpoint. A difference between two operations needs a shared requirement before it counts as a defect.
 
 For a pinned Git change set `source` to the absolute repository directory. The scheduler compares the two recorded commits. Local uncommitted edits are outside this scan. Omit the path when unavailable. Disclose a skipped scan. A patch over 2,000,000 bytes returns `scan_limit`. Scan failures leave the plan unreserved. Retry with the correct path or omit it.
 
@@ -59,6 +63,10 @@ Between these commands, launch only the returned jobs. Send each worker its own 
 
 ### Scenario evidence
 
+When High returns `alternate_states`, the first finder must check two starting states. Keep the action identical. Change one top-level field. Cite a caller or a state transition that can produce each value. For example, check the same read with a stored record present and absent only if the application can reach both states. Avoid impossible field combinations.
+
+With scenario tracking, submit both rows together in `initial-1.scenarios` under distinct names. Use the first assigned case as the starting point, or put the independently chosen primary case first. Preserve the same observation fields. A blocked case needs its own row and evidence. If the worker ran out of time before identifying a case, record a partial result and a gap. Only when no alternative applies, supply `alternate_na` on the completed result with the exact constraint and its source. The recorder saves this reason in coverage. It checks the input difference. The coordinator checks reachability and the reason. Without tracking, document the comparison or limitation in coverage.
+
 If start returns `revision_comparison: true`, read `guide compare` for the paired plan and result fields.
 
 With `behavior_inventory` on, scan changed and removed conditions before choosing one detailed trace. For example, a new field can change how an existing record is saved. Plan “save a record without the field” separately from “save a record with the field”. Check the caller-visible effect for each case. Preserve the technical review. This cue needs `user_scenario` and `scenario_review`.
@@ -78,6 +86,12 @@ Compare the same observable fields and units. Use `passed` for equal JSON object
 Python appends `scenario_gaps` after explicit ranked gaps. Put a missing action first in `next.gaps` to prioritize it. The scheduler can assign it only within spare discovery turns. Unchecked or blocked actions require a partial review until a finder supplies a trace. In `stats PROJECT`, `scenario_coverage` counts unique planned and checked actions. Additional actions stay separate. Zero planned actions means no ratio. An additional blocked action can still prevent completion. Check `scenario_gaps` for its name. Review individual attempts via `export`.
 
 ### Compare pinned revisions
+
+When `outcome_contract` is enabled, include a short `goal` from the caller's requirement in each planned case. Keep proposed solutions and expected failures private. Begin at the last state both revisions can reach. Use one ordered action string. For example, use `{"scenario":"resume export","initial_state":{"jobs":0},"action":"request export, reconnect, then open the result","goal":"obtain the requested file"}`. If the base refuses the first step, record that outcome and trace the remaining steps on head. Do not inject intermediate state and call it reachable.
+
+For every checked case with a goal, include `basis` in the scenario result. Give the source and reason for the expectation, for example `"The export contract promises a readable file after completion"`. The recorder prefixes evidence with this basis. Track the final consumer and any visible failure. A successful intermediate write alone cannot establish the outcome. If the requirement cannot be established, record a decision and the gap. Existing plans without goals still work.
+
+With `recheck_success`, one spare High finder receives the highest priority passing goal after explicit gaps and unchecked cases. This requires gap discovery and paired comparisons. The finder sees the planned case without earlier conclusions. Submit the same scenario name and inputs. Send new defects through ordinary verification. A missing or blocked recheck requires partial status.
 
 `revision_comparison` requires `scenario_coverage` and full Git commit IDs for base and head. A review of uncommitted changes with `local_diff_hash` uses regular scenario evidence. Disclose this limit. Set `revision_comparison: false` to use the name-only plan and original dispatch. The worker limits stay fixed.
 

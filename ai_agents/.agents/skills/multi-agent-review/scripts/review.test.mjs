@@ -49,6 +49,10 @@ const pass = (pass_id, role) => ({
   requested_model: 'example',
 })
 const result = (pass_id, worker_id) => ({ table: 'results', pass_id, worker_id, status: 'complete' })
+const noAlternate = (pass_id) => ({
+  ...result(pass_id, pass_id),
+  ...(pass_id === 'initial-1' ? { alternate_na: 'Fixture has no caller inputs' } : {}),
+})
 const turns = [pass('f', 'finder'), result('f', 'reader'), pass('v', 'verifier'), result('v', 'skeptic')]
 const candidate = {
   table: 'candidates',
@@ -83,7 +87,7 @@ const finding = {
 test('Python scheduler reserves four finders, at most two gaps and both verifiers', (t) => {
   const { call, start, record, finish, dump } = fixture(t)
   const { run_id: id } = start('mr:high', { level: 'high', mode: 'standard' })
-  const complete = (batch) => record(id, ...batch.dispatch.map(({ pass_id }) => result(pass_id, pass_id)))
+  const complete = (batch) => record(id, ...batch.dispatch.map(({ pass_id }) => noAlternate(pass_id)))
   const plan = { assignments: ['outcome', 'callers', 'recovery', 'end-to-end'], models: { sol: 's', astra: 'a' } }
   assert.throws(() => record(id, turns[0]), /Reserve workers/)
   const initial = call('plan', id, plan)
@@ -116,7 +120,7 @@ test('high model pin includes corrections and can be disabled per review', (t) =
   const { call, start, record, directory } = fixture(t)
   const plan = { assignments: ['outcome', 'callers', 'recovery', 'end-to-end'], models: { sol: 's', astra: 'a' } }
   const { run_id: id } = start('mr:correction', { mode: 'standard', level: 'high' })
-  const complete = (batch) => record(id, ...batch.dispatch.map(({ pass_id }) => result(pass_id, pass_id)))
+  const complete = (batch) => record(id, ...batch.dispatch.map(({ pass_id }) => noAlternate(pass_id)))
   complete(call('plan', id, plan))
   call('reflect', id)
   complete(call('next', id, {}))
@@ -210,7 +214,10 @@ out_of_scope_suggestions: false`)
   configure(directory, 'rollback: true')
   const plan = call('plan', id, { assignments: ['migration'], models: { luna: 'one', sol: 'two', astra: 'three' } })
   assert.equal(plan.dispatch[0].model, 'one')
-  record(id, result('initial-1', 'finder'), { ...candidate, pass_id: 'initial-1' })
+  assert.throws(() => record(id, { ...result('initial-1', 'finder'), alternate_na: ' ' }), /Cite the constraint/)
+  record(id, { ...result('initial-1', 'finder'), alternate_na: 'Fixture has no caller inputs' },
+    { ...candidate, pass_id: 'initial-1' })
+  assert.match(dump(id).results[0].coverage, /Fixture has no caller inputs/)
   call('reflect', id)
   const verify = call('next', id, { gaps: ['another check'] })
   assert.equal(verify.phase, 'verify')
@@ -249,7 +256,7 @@ function splitVerdicts(t, override) {
   const { call, start, record } = review
   const { run_id: id } = start('mr:split', { level: 'high', mode: 'standard' })
   const { dispatch } = call('plan', id, { assignments: ['limits', 'callers', 'state', 'refunds'] })
-  record(id, ...dispatch.map(({ pass_id }) => result(pass_id, pass_id)), { ...candidate, pass_id: 'initial-1' })
+  record(id, ...dispatch.map(({ pass_id }) => noAlternate(pass_id)), { ...candidate, pass_id: 'initial-1' })
   call('reflect', id)
   call('next', id, { gaps: [] })
   record(id, result('verify-1', 'first'), result('verify-2', 'second'),

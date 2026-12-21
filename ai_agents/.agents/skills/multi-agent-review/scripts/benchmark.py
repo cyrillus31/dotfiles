@@ -137,6 +137,13 @@ def blind_features(flags, level):
         active.discard("revision_comparison")
     if level != "high":
         active.discard("high_sol_only")
+    if (
+        level != "high"
+        or not {"gap_discovery", "revision_comparison", "outcome_contract"} <= active
+    ):
+        active.discard("recheck_success")
+    if "simplification" not in active:
+        active.discard("design_review")
     if level == "low" or "independent_verification" not in active:
         active -= {"dedicated_checks", "corrections"}
     if not active.intersection({"multiple_finders", "gap_discovery"}):

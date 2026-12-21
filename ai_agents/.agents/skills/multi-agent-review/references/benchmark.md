@@ -120,3 +120,13 @@ Each review must have a distinct recorded `run_id` across cases, versions and tr
 **Release rule.** Use a scored run to check a change. Exit 2 means incomplete or inconclusive, including fewer than three paired trials, unresolved judgments or both versions missing all known defects. Exit 1 means regression if recall or precision fell, a case was lost, or new false alarms appeared with no baseline precision. Exit 0 on scoring means no regression detected under these rules. A preparation check also exits 0 on success and reports `model_calls: 0`. It gives no quality verdict.
 
 Require a complete scored run and inspect the evidence before claiming an improvement. Three trials are a local minimum. Small differences can be ordinary variation. See the [evidence and decision record](evidence.md) for sources and limits.
+
+## Check caller outcomes
+
+For a 0.9.0 control, disable `outcome_contract`, `recheck_success`, `interaction_parity`, `design_review` and `base_rules`. Keep the same user requirements, pinned revisions, model and budgets. Record differences in scenario setup. Include negative controls for a visible refusal, unchanged control positions and a documented module. Check that passing cases have independent evidence for their expected outcome. Report changes to coverage separately from discovery. Treat a replay on the motivating change as a diagnostic. Test on unseen changes before claiming general improvement.
+
+## Check High review coverage
+
+For a 0.8.0 control on the same code, disable `technical_specialties`, `alternate_states` and `round_profiles`. Keep the same pinned changes, caller context, model and worker limits. With explicit approval, run three blind rounds per configuration using `series_round` 1 through 3. Keep reference comments private until all reports are frozen. Count each confirmed cause and effect once across the three rounds. Record incorrect claims, partial cases, elapsed time, tokens and worker count.
+
+For the six known review cases, the proposed target is five distinct matches including both SQL cases, within 24 workers per configuration. This is a development check. Use unrelated changes with independently verified defects to evaluate general detection. Compare false positives and coverage before attributing any gain to the new profiles.

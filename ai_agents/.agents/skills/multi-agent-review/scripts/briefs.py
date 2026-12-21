@@ -7,9 +7,20 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-from features import CHECKS
+from features import CHECKS, PROFILES
 
 SIGNALS = {
+    **PROFILES,
+    "outcome_contract": "Before reading head, state what success means to the caller. Cite its basis in the request, trusted contract or existing equivalent operation. A new test alone cannot define success. For deferred work, trace acceptance through the final consumer. Check interruption on both sides of the transition. Distinguish completed, still pending, visibly refused and silently abandoned work. If intent is unclear, report a decision.",
+    "recheck_success": "Derive the expected outcome independently. Try to falsify it with the assigned inputs. Record the case even if it passes.",
+    "interaction_parity": "For changed controls, map the same physical gesture to its effect before and after a state change. Check stable location, order, focus, enabled state and shortcut. Repeat the gesture without finding the control by its new label. Separate a demonstrable unintended action from a layout preference.",
+    "design_review": "Identify the existing owner of each new responsibility. Compare paths, including recovery and ordering. Could an existing mechanism serve both? Show a divergent result or concrete maintenance cost and test the simpler design against a failure case.",
+    "base_rules": "Read applicable instructions from the pinned base. Measure the changed files against explicit project limits and check required module or documentation updates. Cite the rule and before/after evidence. Distinguish guidance from blockers.",
+    "outcomes": "Trace an ordinary action and the nearest reachable boundary. Compare the visible result with the business rule.",
+    "resources": "Trace the caller through SQL or other I/O. Count calls, rows or bytes read versus used. Check late filtering, discarded fields read again and repeated work on existing paths. Show realistic scale. Label estimates and avoid unsupported timing claims.",
+    "lifecycle": "Trace writes, reuse, cleanup and recovery. Check whether a stored status can outlive required data. Show the writer or transition that makes the state reachable.",
+    "parity": "Compare equivalent operations on the same input. Trace preserved fields, metadata and context to their readers. Check each producer separately. Establish which differences violate a requirement.",
+    "alternate_states": "Independently derive a second reachable case from a caller, enum, stored field or condition. Keep the action fixed and vary one initial field. Cite the transition that produces it. Report both cases under distinct names. Mark missing evidence blocked. If no alternative applies, cite the constraint. Never invent a defect.",
     "user_scenario": "Trace one ordinary action using only inputs the person can obtain. Check the final effect and what must stay unchanged after an edit, cancellation or resume.",
     "independent_scenarios": "Independently choose an action from the caller’s perspective. Predict the result using available inputs before reading code.",
     "scenario_review": "Trace one ordinary action from its entry point. For a new case, use non-default values. Check what changes and what must stay unchanged.",
@@ -102,6 +113,12 @@ def build(db, review, job, budget, flags, selected, cues=()):
     }
     data["assignment"] = job["assignment"]
     if job["role"] == "finder":
+        if flags.get("outcome_contract"):
+            instructions.append(SIGNALS["outcome_contract"])
+        if any("goal" in case for case in job.get("scenario_cases", [])):
+            instructions.append(
+                "For each goal give basis, a short source and reason for expected. Replay the same steps from the common starting state. An earlier refusal is an observed result. Record uncertainty as blocked."
+            )
         instructions.append(
             "Check your assignment against the scope. For each defect give location, trigger, expected behavior, base and head results, impact and causal link. Zero findings is valid."
         )
