@@ -130,3 +130,7 @@ For a 0.9.0 control, disable `outcome_contract`, `recheck_success`, `interaction
 For a 0.8.0 control on the same code, disable `technical_specialties`, `alternate_states` and `round_profiles`. Keep the same pinned changes, caller context, model and worker limits. With explicit approval, run three blind rounds per configuration using `series_round` 1 through 3. Keep reference comments private until all reports are frozen. Count each confirmed cause and effect once across the three rounds. Record incorrect claims, partial cases, elapsed time, tokens and worker count.
 
 For the six known review cases, the proposed target is five distinct matches including both SQL cases, within 24 workers per configuration. This is a development check. Use unrelated changes with independently verified defects to evaluate general detection. Compare false positives and coverage before attributing any gain to the new profiles.
+
+### Measure assignment recovery
+
+Compare all four combinations of `flexible_limits` and `assignment_recovery` on identical assignments, revisions, models and effort. Omit `required_checks` when recovery is off and retain the requirements in the assignment. Compare completion, confirmed reference matches, incomplete assignments, retries, elapsed time and measured cost. Count all attempts. Report missing measurements separately. A higher completion rate alone does not establish better defect detection.

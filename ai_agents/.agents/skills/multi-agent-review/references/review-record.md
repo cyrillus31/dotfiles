@@ -42,6 +42,10 @@ Use `python3 -B scripts/workflow.py guide TOPIC` for one section. The coordinato
 
 ### Initial discovery
 
+With `flexible_limits`, workers continue while they make progress. Report a concrete blocker when progress stops. A worker has no skill-imposed call or word limit. Platform limits still apply. Disable this flag to restore the level's limits.
+
+With `assignment_recovery`, list each material requirement separately under its finder in `required_checks`. Selected enabled `checks` also require evidence. Use short, neutral names. For example, assign `{"required_checks":{"initial-2":["read all pages","restore selected page"]}}`. The worker must supply coverage and a source with the outcome for each key in `check_evidence`. Check that the source supports the outcome. Record skipped work as a gap even when the worker claims success. The recorder can detect missing evidence. It cannot judge its accuracy.
+
 With four specialized High finders and `technical_specialties`, assign caller outcomes, SQL or other resource costs, data lifecycle and equivalent operations in order. Check only paths reachable within scope. For example, if a caller exists only in a dependent change, inspect that caller as context. Do not spend a spare turn looking for an excluded endpoint. A difference between two operations needs a shared requirement before it counts as a defect.
 
 For a pinned Git change set `source` to the absolute repository directory. The scheduler compares the two recorded commits. Local uncommitted edits are outside this scan. Omit the path when unavailable. Disclose a skipped scan. A patch over 2,000,000 bytes returns `scan_limit`. Scan failures leave the plan unreserved. Retry with the correct path or omit it.
@@ -52,10 +56,10 @@ Send unique repository-relative paths and one assignment per finder in the retur
 
 ```sh
 python3 -B scripts/workflow.py plan "$RUN_ID" <<'JSON'
-{"source":"/work/checkout","paths":["checkout.js"],"scenarios":["apply zero limit"],"assignments":["Check zero and missing limits"],"checks":{"initial-1":["test_quality"]}}
+{"source":"/work/checkout","paths":["checkout.js"],"scenarios":["apply zero limit"],"assignments":["Check zero and missing limits"],"checks":{"initial-1":["test_quality"]},"required_checks":{"initial-1":["zero limit"]}}
 JSON
 python3 -B scripts/workflow.py submit "$RUN_ID" <<'JSON'
-[{"pass_id":"initial-1","worker_id":"reader","status":"complete","coverage":"zero and missing limits","scenarios":[{"scenario":"apply zero limit","initial_state":{"limit":0,"price":1000},"action":"apply coupon","expected":{"price":1000},"actual":{"price":750},"status":"failed","defect_id":"d1","evidence":"checkout.js:3 treats zero as missing"}],"input_tokens_by_call":[4000,9000,6000],"candidates":[{"defect_id":"d1","location":"checkout.js:3","claim":"An explicit zero limit permits a discount"}]}]
+[{"pass_id":"initial-1","worker_id":"reader","status":"complete","coverage":"checkout.js:3 reads limits","check_evidence":{"zero limit":"checkout.js:3 discounts at zero","test_quality":"checkout.test.js:9 covers missing limits only"},"scenarios":[{"scenario":"apply zero limit","initial_state":{"limit":0,"price":1000},"action":"apply coupon","expected":{"price":1000},"actual":{"price":750},"status":"failed","defect_id":"d1","evidence":"checkout.js:3 treats zero as missing"}],"input_tokens_by_call":[4000,9000,6000],"candidates":[{"defect_id":"d1","location":"checkout.js:3","claim":"An explicit zero limit permits a discount"}]}]
 JSON
 ```
 
@@ -116,7 +120,11 @@ The recorder requires the same initial state and action as the plan. It rejects 
 
 ### Coverage and reflection
 
-With `verify_partial_finders` enabled, the scheduler can verify existing claims when a finder returns `partial` with a worker ID, coverage and gaps. Keep these gaps in the report. The recorder still rejects `complete`. Failed, timed-out, cancelled or unidentified workers, incomplete verifiers and missing claim evidence cannot use this exception. Stop if worker isolation failed.
+With `assignment_recovery`, submit the result, checks and scenarios together. An active worker stays pending. If a worker exits without a result, the coordinator must submit the observed failure, for example `[{"pass_id":"initial-2","status":"failed","gaps":"Worker exited before inspection"}]`. Do not invent a worker ID. Respect user cancellation. Stop the entire run if isolation fails.
+
+Python schedules up to two fresh attempts per unfinished assignment before moving to the next phase. Each retry repeats the full assignment with its pinned inputs and checks. The new worker gets no earlier verdict. For example, send the result of `initial-2-retry-1` with its new worker ID. The original result remains in the log. Only the latest attempt fills the slot. Retries use a separate allowance. Empty `next.gaps` cannot clear missing worker evidence. After both attempts fail, report the returned blockers or remaining partial finders. Never claim complete coverage.
+
+After retries or with recovery disabled, if `verify_partial_finders` is enabled, the scheduler can verify existing claims when a finder returns `partial` with a worker ID, coverage and gaps. Keep these gaps in the report. The recorder still rejects `complete`. Failed, timed-out, cancelled or unidentified workers, incomplete verifiers and missing claim evidence cannot use this exception. Stop if worker isolation failed.
 
 After initial results, Python returns a private list of lesson labels. If one matters, pass `{"index":0}` to `lookup RUN_ID` for that entry. The first index is zero. Only the coordinator may inspect lessons. Check whether the preconditions still exist. Convert a relevant risk into a neutral assignment. Blind mode withholds history and notes.
 
@@ -202,6 +210,8 @@ JSON
 At finish, supply `uncovered_areas` as a list of material gaps such as `["rollback after new writes","effective production settings"]`. Use `[]` when all planned risks have evidence. Use `partial` or `failed` with `gaps` when checks remain open or fail. Set `stale` to true if revisions changed and null if unknown. A stopped coordinator can leave a running record. Check it with `export` before retrying a write. Each batch commits entirely or rolls back. If the original review cannot resume, finish it with its actual gaps.
 
 ### Review statistics
+
+`stats PROJECT` returns one `recovery` row per retried assignment. Join by `run_id` and `original`. Compare `retries`, `recovered` and observed retry tool calls, seconds and cost. Missing measurements stay unknown. `measured_attempts` counts attempts with tool-call data. `finish.turns` counts ordinary assignments. The worker totals include retries. Use `export RUN_ID` for the attempt chain, reasons, required checks and evidence.
 
 On request after finish, `reflect` returns the updated project checklist. Use `export RUN_ID` for a full record or `stats PROJECT` for aggregates. The `learning` section of `stats` counts examples considered and applied per run. The `workflow` in `export` contains their source references. All commands return JSON. The [SQLite schema](../scripts/schema.sql) defines every field and link. Join by `run_id` plus `pass_id`, `defect_id`, or `question_id` within a round. Count unique defects from `findings`. Counting candidate or check rows instead inflates the total. In statistics, an empty comparisons array means unmeasured.
 

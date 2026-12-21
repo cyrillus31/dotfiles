@@ -183,6 +183,41 @@ function checkAlternate(result, events) {
   }), 'Supply two cases with the same action and one changed initial field, or cite alternate_na')
 }
 
+function assessAssignment(row, events) {
+  const pass = one(`SELECT p.original,p.role,s.spec FROM current_passes p
+    JOIN assignment_specs s ON s.run_id=p.run_id AND s.pass_id=p.original
+    WHERE p.run_id=? AND p.pass_id=?`, id, row.pass_id)
+  if (!pass) return
+  const { job } = JSON.parse(pass.spec)
+  const proof = row.check_evidence ?? {}
+  requireValue(typeof proof === 'object' && !Array.isArray(proof) &&
+    Object.entries(proof).every(([key, value]) => job.required_checks?.includes(key) &&
+      typeof value === 'string' && value.trim()), 'Supply evidence for assigned checks only')
+  if (row.check_evidence != null) row.check_evidence = JSON.stringify(proof)
+  if (row.status !== 'complete') return
+  const missing = (job.required_checks ?? []).filter(key => !Object.hasOwn(proof, key))
+  if (!row.coverage?.trim()) missing.push('assignment coverage with evidence')
+  if (!row.worker_id?.trim()) missing.push('worker identity')
+  const supplied = events.filter(event => event.pass_id === row.pass_id)
+  const claims = job.defect_id ? [job.defect_id] : pass.role === 'verifier'
+    ? all(`SELECT DISTINCT defect_id FROM candidates JOIN passes USING(run_id,pass_id)
+      WHERE run_id=? AND role='finder'`, id).map(c => c.defect_id) : []
+  for (const claim of claims) {
+    if (!supplied.some(e => e.table === 'checks' && e.defect_id === claim) &&
+        !one('SELECT 1 FROM checks WHERE run_id=? AND pass_id=? AND defect_id=?', id, row.pass_id, claim))
+      missing.push('claim ' + claim)
+  }
+  const scenarios = job.scenario_cases?.map(item => item.scenario) ?? job.required_scenarios ?? []
+  for (const scenario of scenarios) {
+    if (!supplied.some(e => e.table === 'scenario_checks' && e.scenario === scenario && e.status !== 'blocked'))
+      missing.push('scenario ' + scenario)
+  }
+  if (row.gaps || missing.length) {
+    row.status = 'partial'
+    row.gaps = [row.gaps, ...missing].filter(Boolean).join(', ')
+  }
+}
+
 function record(review, events) {
   const legacy = review.schema === 'mr_review_v1'
   const workflow = one('SELECT * FROM workflow WHERE run_id=?', id)
@@ -203,9 +238,11 @@ function record(review, events) {
       requireValue(row.role === 'coordinator', 'Reserve workers through workflow.py')
     if (workflow && table === 'findings')
       requireValue(workflow.phase === 'decide', 'Finish scheduled verification first')
+    if (table === 'results' && workflow && review.features?.assignment_recovery)
+      assessAssignment(row, events)
     if (table === 'results' && workflow?.phase === 'initial' && review.level === 'high' &&
         review.features?.alternate_states && review.features.scenario_coverage &&
-        row.pass_id === 'initial-1' && row.status === 'complete') checkAlternate(row, events)
+        row.status === 'complete' && one("SELECT 1 FROM current_passes WHERE run_id=? AND pass_id=? AND original='initial-1'", id, row.pass_id)) checkAlternate(row, events)
     if (table === 'scenario_checks') {
       requireValue(review.features?.scenario_coverage && workflow &&
         ['initial', 'gap'].includes(workflow.phase), 'Scenario coverage unavailable')
@@ -220,7 +257,7 @@ function record(review, events) {
       const plan = one('SELECT case_input FROM scenario_plans WHERE run_id=? AND scenario=?', id, row.scenario)
       if (workflow.phase === 'gap' && review.level === 'high' && review.features.alternate_states) {
         const blocked = one(`SELECT initial_state,action FROM scenario_checks
-          WHERE run_id=? AND pass_id='initial-1' AND scenario=? AND status='blocked'`, id, row.scenario)
+          JOIN current_passes USING(run_id,pass_id) WHERE run_id=? AND original='initial-1' AND scenario=? AND status='blocked'`, id, row.scenario)
         if (blocked) requireValue(row.action === blocked.action && isDeepStrictEqual(row.initial_state, JSON.parse(blocked.initial_state)),
           'Recheck the blocked initial state and action')
       }
@@ -373,7 +410,7 @@ function finish(review, row) {
     count(*) FILTER(WHERE status IS NULL OR status<>'complete') AS incomplete,
     count(*) FILTER(WHERE context_mode IS NOT
       CASE WHEN role='coordinator' THEN 'elephant' ELSE 'goldfish' END) AS unverified_context
-    FROM passes LEFT JOIN results USING(run_id,pass_id) WHERE run_id=?`,
+    FROM current_passes LEFT JOIN results USING(run_id,pass_id) WHERE run_id=?`,
     id,
   )
   const unreviewed = one(
@@ -406,7 +443,7 @@ function finish(review, row) {
         const gaps = scenarioGaps()
         requireValue(!gaps.length, 'Uncovered scenarios require evidence or partial status: ' + gaps.join(', '))
         if (review.features.recheck_success) {
-          const missing = one(`SELECT p.assignment FROM passes p
+          const missing = one(`SELECT p.assignment FROM current_passes p
             JOIN scenario_plans s ON s.run_id=p.run_id AND s.scenario=p.assignment
             WHERE p.run_id=? AND p.discovery_wave='gap' AND json_extract(s.case_input,'$.goal') IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM scenario_checks c WHERE c.run_id=p.run_id
@@ -422,7 +459,7 @@ function finish(review, row) {
       }
       const unchecked = one(
         `SELECT 1 FROM candidates c JOIN passes f USING(run_id,pass_id)
-         JOIN passes v ON v.run_id=c.run_id AND v.role='verifier'
+         JOIN current_passes v ON v.run_id=c.run_id AND v.role='verifier'
          WHERE c.run_id=? AND f.role='finder' AND NOT EXISTS (
            SELECT 1 FROM checks k WHERE k.run_id=c.run_id AND k.defect_id=c.defect_id
              AND k.pass_id=v.pass_id) LIMIT 1`, id)
@@ -466,6 +503,13 @@ function finish(review, row) {
 function stats(project) {
   const query = (sql) => all(sql, project)
   return {
+    recovery: query(`SELECT a.run_id,a.original,count(*) AS retries,
+      max(CASE WHEN p.pass_id IS NOT NULL AND r.status='complete' THEN 1 ELSE 0 END) AS recovered,
+      count(r.tool_calls) AS measured_attempts,sum(r.tool_calls) AS tool_calls,
+      sum(r.duration_seconds) AS duration_seconds,sum(r.cost_usd) AS cost_usd
+      FROM recoveries a JOIN runs USING(run_id) LEFT JOIN results r USING(run_id,pass_id)
+      LEFT JOIN current_passes p USING(run_id,pass_id)
+      WHERE project=? GROUP BY a.run_id,a.original`),
     scenario_coverage: query(`SELECT r.run_id,
       count(c.priority) AS planned,
       count(c.priority) FILTER(WHERE c.checked=1) AS checked,
@@ -577,6 +621,9 @@ function execute() {
   if (workflow) {
     for (const key of ['models', 'considered', 'applied']) workflow[key] = JSON.parse(workflow[key])
     output.workflow = workflow
+    workflow.recoveries = all('SELECT * FROM recoveries WHERE run_id=? ORDER BY original,attempt', id)
+    workflow.required_checks = all("SELECT pass_id,json_extract(spec,'$.job.required_checks') AS names FROM assignment_specs WHERE run_id=?", id)
+      .filter(row => row.names).map(row => ({ pass_id: row.pass_id, names: JSON.parse(row.names) }))
     workflow.paths = all('SELECT path FROM review_paths WHERE run_id=? ORDER BY path', id).map((row) => row.path)
     workflow.dedicated_checks = all('SELECT pass_id,defect_id FROM dedicated_checks WHERE run_id=?', id)
   }
@@ -592,7 +639,10 @@ function execute() {
     for (const item of output.scenario_checks)
       for (const key of ['initial_state', 'expected', 'actual', 'base_actual']) item[key] = JSON.parse(item[key])
   }
-  for (const r of output.results) r.input_tokens_by_call = JSON.parse(r.input_tokens_by_call)
+  for (const r of output.results) {
+    r.input_tokens_by_call = JSON.parse(r.input_tokens_by_call)
+    if (r.check_evidence) r.check_evidence = JSON.parse(r.check_evidence)
+  }
   return output
 }
 
@@ -600,7 +650,7 @@ db.exec('BEGIN IMMEDIATE')
 try {
   // Preserve legacy verdicts without guessing whether the user authorized a fix.
   for (const [table, field] of [
-    ['findings', 'scope_status'], ['passes', 'context_mode'],
+    ['results', 'check_evidence'], ['findings', 'scope_status'], ['passes', 'context_mode'],
     ['runs', 'skill_version'], ['runs', 'uncovered_areas'], ['passes', 'discovery_wave'],
     ['runs', 'features'], ['runs', 'worker_budget'], ['brief_metrics', 'applied_signals'],
     ['scenario_plans', 'case_input'], ['scenario_checks', 'base_actual'], ['scenario_checks', 'base_evidence'],

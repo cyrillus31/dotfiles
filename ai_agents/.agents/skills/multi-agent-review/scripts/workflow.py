@@ -167,6 +167,68 @@ def scenario_gaps(db, run_id):
     ]
 
 
+def recover(db, review, workers, budget, flags):
+    """Replace unfinished assignments without consuming discovery or verification slots."""
+    run_id = review["run_id"]
+    dispatch, blockers = [], []
+    for worker in workers:
+        if worker["status"] == "complete":
+            continue
+        original = worker["original"]
+        attempt = worker["attempt"] + 1
+        reason = worker["gaps"] or worker["status"]
+        if attempt > budget["retries_per_assignment"]:
+            blockers.append(
+                {
+                    "assignment": worker["assignment"],
+                    "pass_id": worker["pass_id"],
+                    "reason": reason,
+                }
+            )
+            continue
+        spec = json.loads(
+            db.execute(
+                "SELECT spec FROM assignment_specs WHERE run_id=? AND pass_id=?",
+                (run_id, original),
+            ).fetchone()[0]
+        )
+        pass_id = f"{original}-retry-{attempt}"
+        job = dict(spec["job"], pass_id=pass_id, retry_of=worker["pass_id"])
+        db.execute(
+            """INSERT INTO passes(run_id,pass_id,role,context_mode,discovery_wave,assignment,
+               harness,requested_model,requested_effort,prior_findings_seen)
+               SELECT run_id,?,role,context_mode,discovery_wave,assignment,
+               harness,requested_model,requested_effort,prior_findings_seen
+               FROM passes WHERE run_id=? AND pass_id=?""",
+            (pass_id, run_id, original),
+        )
+        db.execute(
+            "INSERT INTO recoveries VALUES(?,?,?,?,?,?)",
+            (run_id, pass_id, original, worker["pass_id"], attempt, reason),
+        )
+        db.execute(
+            "UPDATE dedicated_checks SET pass_id=? WHERE run_id=? AND pass_id=?",
+            (pass_id, run_id, worker["pass_id"]),
+        )
+        job["prompt"] = briefs.build(
+            db, review, job, budget, flags, spec["checks"], spec["cues"]
+        )
+        dispatch.append(job)
+    if dispatch:
+        return {
+            "phase": review["phase"],
+            "dispatch": dispatch,
+            "remaining": budget["turns"] - len(workers),
+            **{key: budget[key] for key in ("calls", "words") if key in budget},
+        }
+    return {
+        "phase": "partial",
+        "reason": "Recovery exhausted",
+        "blockers": blockers,
+        "dispatch": [],
+    }
+
+
 def schedule(db, command, run_id, request):
     review = db.execute(
         "SELECT * FROM runs JOIN workflow USING(run_id) WHERE run_id=?", (run_id,)
@@ -211,14 +273,31 @@ def schedule(db, command, run_id, request):
         ]
     )
     workers = db.execute(
-        """SELECT pass_id, role, status, worker_id, coverage, gaps FROM passes LEFT JOIN results USING(run_id,pass_id)
-           WHERE run_id=? AND role<>'coordinator' ORDER BY passes.rowid""",
+        """SELECT pass_id, original, attempt, assignment, role, status, worker_id, coverage, gaps FROM current_passes LEFT JOIN results USING(run_id,pass_id)
+           WHERE run_id=? AND role<>'coordinator' ORDER BY original""",
         (run_id,),
     ).fetchall()
     pending = [worker["pass_id"] for worker in workers if worker["status"] is None]
     if pending:
-        return {"phase": phase, "pending": pending, "dispatch": []}
+        return {
+            "phase": phase,
+            "pending": pending,
+            "dispatch": [],
+            "pending_action": "Wait for active workers. Submit failed or timeout with gaps for a worker that exited without a result.",
+        }
     incomplete = [w for w in workers if w["status"] != "complete"]
+    if flags.get("assignment_recovery"):
+        duplicate = db.execute(
+            """SELECT worker_id FROM results JOIN passes USING(run_id,pass_id)
+            WHERE run_id=? AND worker_id IS NOT NULL AND role<>'coordinator'
+            GROUP BY worker_id HAVING count(*)>1""",
+            (run_id,),
+        ).fetchone()
+        require(not duplicate, "Need independent workers")
+        if incomplete and not all(
+            w["attempt"] >= budget["retries_per_assignment"] for w in incomplete
+        ):
+            return recover(db, review, workers, budget, flags)
     if incomplete:
         usable = (
             flags.get("verify_partial_finders")
@@ -236,6 +315,8 @@ def schedule(db, command, run_id, request):
             ).fetchone()
         )
         if not usable:
+            if flags.get("assignment_recovery"):
+                return recover(db, review, workers, budget, flags)
             return {"phase": "partial", "reason": "Incomplete worker", "dispatch": []}
     identities = {worker["worker_id"] for worker in workers}
     require(
@@ -470,6 +551,14 @@ def schedule(db, command, run_id, request):
         else set()
     )
     require(selected.keys() <= allowed, "Select checks for dispatched finders only")
+    required = request.get("required_checks", {})
+    require(
+        isinstance(required, dict) and required.keys() <= allowed,
+        "Map required checks to dispatched finders",
+    )
+    require(
+        not required or flags.get("assignment_recovery"), "Assignment recovery disabled"
+    )
     dispatch = []
     cases = {}
     if compare_revisions and role == "finder":
@@ -484,7 +573,7 @@ def schedule(db, command, run_id, request):
     if phase == "gap" and review["level"] == "high" and flags.get("alternate_states"):
         for name, state, action in db.execute(
             """SELECT scenario,initial_state,action FROM scenario_checks
-               WHERE run_id=? AND pass_id='initial-1' AND status='blocked'""",
+               JOIN current_passes USING(run_id,pass_id) WHERE run_id=? AND original='initial-1' AND status='blocked'""",
             (run_id,),
         ):
             cases.setdefault(
@@ -613,6 +702,20 @@ def schedule(db, command, run_id, request):
             job["additional_scenarios"] = unstructured_extras
         if assignment in extra_actions:
             cues.append("scenario_batching")
+        if flags.get("assignment_recovery"):
+            if assignment in missing_actions and not assigned_cases:
+                job["required_scenarios"] = [assignment, *unstructured_extras]
+            obligations = list(scenarios(required.get(pass_id, [])))
+            obligations.extend(
+                key for key in checks if flags.get(key) and key not in obligations
+            )
+            if obligations:
+                job["required_checks"] = obligations
+            spec = {"job": job, "checks": checks, "cues": cues}
+            db.execute(
+                "INSERT INTO assignment_specs VALUES(?,?,?)",
+                (run_id, pass_id, json.dumps(spec)),
+            )
         job["prompt"] = briefs.build(db, review, job, budget, flags, checks, cues)
     db.execute("UPDATE workflow SET phase=? WHERE run_id=?", (phase, run_id))
     return {
@@ -620,8 +723,7 @@ def schedule(db, command, run_id, request):
         **({"diff_signals": signals} if signals else {}),
         "without_dedicated_check": priority[available:],
         "dispatch": dispatch,
-        "calls": budget["calls"],
-        "words": budget["words"],
+        **{key: budget[key] for key in ("calls", "words") if key in budget},
         "remaining": available - len(assignments),
     }
 
@@ -770,7 +872,7 @@ def run(command, run_id, request):
         with db:
             db.execute("BEGIN IMMEDIATE")
             response = schedule(db, command, run_id, request)
-            if response.get("phase") in {
+            if not response.get("pending") and response.get("phase") in {
                 "coverage",
                 "gap",
                 "verify",
@@ -778,15 +880,16 @@ def run(command, run_id, request):
                 "decide",
             }:
                 partial = [
-                    r[0]
+                    dict(r)
                     for r in db.execute(
-                        """SELECT pass_id FROM passes JOIN results USING(run_id,pass_id)
+                        """SELECT pass_id, assignment, gaps AS reason FROM current_passes JOIN results USING(run_id,pass_id)
                        WHERE run_id=? AND role='finder' AND status='partial'""",
                         (run_id,),
                     )
                 ]
                 if partial:
-                    response["partial_finders"] = partial
+                    response["partial_finders"] = [item["pass_id"] for item in partial]
+                    response["blockers"] = partial
                 if db.execute(
                     "SELECT json_extract(features,'$.scenario_coverage') FROM runs WHERE run_id=?",
                     (run_id,),

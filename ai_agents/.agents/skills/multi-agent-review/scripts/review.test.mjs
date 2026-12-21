@@ -48,7 +48,7 @@ const pass = (pass_id, role) => ({
   assignment: 'cart',
   requested_model: 'example',
 })
-const result = (pass_id, worker_id) => ({ table: 'results', pass_id, worker_id, status: 'complete' })
+const result = (pass_id, worker_id) => ({ table: 'results', pass_id, worker_id, coverage: 'cart:1 traced', status: 'complete' })
 const noAlternate = (pass_id) => ({
   ...result(pass_id, pass_id),
   ...(pass_id === 'initial-1' ? { alternate_na: 'Fixture has no caller inputs' } : {}),
@@ -85,7 +85,8 @@ const finding = {
 }
 
 test('Python scheduler reserves four finders, at most two gaps and both verifiers', (t) => {
-  const { call, start, record, finish, dump } = fixture(t)
+  const { call, start, record, finish, dump, directory } = fixture(t)
+  configure(directory, "assignment_recovery: false")
   const { run_id: id } = start('mr:high', { level: 'high', mode: 'standard' })
   const complete = (batch) => record(id, ...batch.dispatch.map(({ pass_id }) => noAlternate(pass_id)))
   const plan = { assignments: ['outcome', 'callers', 'recovery', 'end-to-end'], models: { sol: 's', astra: 'a' } }
@@ -334,7 +335,8 @@ test('a correction can dispute a verifier and each disputed defect needs its own
 })
 
 test('component overlap outranks recency and one spare turn checks one claim', (t) => {
-  const { start, call, record, finish, dump } = fixture(t)
+  const { start, call, record, finish, dump, directory } = fixture(t)
+  configure(directory, "assignment_recovery: false")
   for (const path of ['maps/reader.py', 'maps/writer.py', 'cart/reader.py']) {
     const old = start(path).run_id
     record(old, ...turns, { ...candidate, location: path + ':8' }, check, { ...finding, trigger: path })
@@ -364,7 +366,7 @@ test('component overlap outranks recency and one spare turn checks one claim', (
   assert.equal(dump(id).workflow.dedicated_checks[0].defect_id, 'd1')
 })
 
-test('only unused flexible turns can resolve disagreements and a failure stops dispatch', (t) => {
+test('only unused flexible turns can resolve disagreements and repeated timeouts stop dispatch', (t) => {
   const { call, start, record, finish } = fixture(t)
   const { run_id: id } = start('mr:medium', { level: 'medium', mode: 'standard' })
   call('plan', id, { assignments: ['prices', 'compatibility'] })
@@ -376,6 +378,11 @@ test('only unused flexible turns can resolve disagreements and a failure stops d
   const batch = call('next', id, { corrections: ['check rounding'] })
   assert.equal(batch.remaining, 0)
   record(id, { ...result('correction-1', 'last'), status: 'timeout' })
+  for (const attempt of [1, 2]) {
+    const [retry] = call('next', id, {}).dispatch
+    assert.equal(retry.pass_id, 'correction-1-retry-' + attempt)
+    record(id, { ...result(retry.pass_id, retry.pass_id), status: 'timeout' })
+  }
   assert.equal(call('next', id, {}).phase, 'partial')
   assert.throws(() => finish(id, { uncovered_areas: [] }), /scheduled verification/)
   finish(id, { status: 'partial', gaps: 'timeout', uncovered_areas: ['rounding'] })

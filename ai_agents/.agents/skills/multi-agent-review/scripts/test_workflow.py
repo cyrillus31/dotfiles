@@ -111,13 +111,21 @@ class WorkflowTests(unittest.TestCase):
                     scenarios=[observed],
                     alternate_na="single fixed fixture",
                 ),
-                *[self.result(f"initial-{i}") for i in range(2, 5)],
+                self.result(
+                    "initial-2",
+                    check_evidence={"simplification": "file:1 shared owner"},
+                ),
+                *[self.result(f"initial-{i}") for i in range(3, 5)],
             ]
             with self.assertRaisesRegex(ValueError, "basis"):
                 self.call("submit", rows)
             observed["basis"] = "private first assessment"
             rows[1]["scenarios"] = [
-                dict(observed, scenario="retry export", basis="independent retry contract")
+                dict(
+                    observed,
+                    scenario="retry export",
+                    basis="independent retry contract",
+                )
             ]
             self.call("submit", rows)
             saved = self.call("export")["scenario_checks"]
@@ -160,7 +168,13 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(len(wave["dispatch"]), 2)
 
     def test_missing_independent_result_keeps_review_partial(self):
-        self.start("high", "blind", base_sha="a" * 40, head_sha="b" * 40)
+        self.start(
+            "high",
+            "blind",
+            base_sha="a" * 40,
+            head_sha="b" * 40,
+            settings="assignment_recovery: false",
+        )
         case = {
             "scenario": "download",
             "initial_state": {"files": 1},
@@ -250,8 +264,8 @@ class WorkflowTests(unittest.TestCase):
             info = self.start("high", "blind", series_round=number)
             self.assertEqual(info["budget"]["profile"], focus)
             self.assertEqual(info["budget"]["turns"], 8)
-            self.assertEqual(info["budget"]["calls"], 20)
-            self.assertEqual(info["budget"]["words"], 500)
+            self.assertNotIn("calls", info["budget"])
+            self.assertNotIn("words", info["budget"])
             self.assertEqual(len(info["specialties"]), 4)
             jobs = self.call("plan", {"assignments": roles})["dispatch"]
             self.assertEqual(len(jobs), 4)
@@ -636,8 +650,8 @@ class WorkflowTests(unittest.TestCase):
                 self.result("initial-2", scenarios=[blocked]),
             ],
         )
-        self.assertEqual(coverage["scenario_gaps"], [cancel["scenario"]])
-        gap = self.call("next")["dispatch"][0]
+        gap = coverage["dispatch"][0]
+        self.assertEqual(gap["retry_of"], "initial-2")
         self.assertEqual(gap["scenario_cases"], [cancel])
         recheck = {
             **blocked,
@@ -663,7 +677,8 @@ class WorkflowTests(unittest.TestCase):
             ],
         )
         self.assertFalse(verify["scenario_gaps"])
-        verifier = verify["dispatch"][0]["prompt"]
+        self.assertEqual(verify["flexible_turns"], 1)
+        verifier = self.call("next")["dispatch"][0]["prompt"]
         self.assertIn(rename["action"], verifier)
         self.assertIn('"color":"green"', verifier)
         self.assertNotIn(paired["base_evidence"], verifier)
@@ -708,7 +723,9 @@ class WorkflowTests(unittest.TestCase):
         actions = ["change color", "clear color", "restore color", "reopen"]
         for enabled in (True, False):
             with self.subTest(enabled=enabled):
-                self.start(settings=f"scenario_batching: {str(enabled).lower()}")
+                self.start(
+                    settings=f"scenario_batching: {str(enabled).lower()}\nassignment_recovery: false"
+                )
                 plan = self.call(
                     "plan", {"assignments": ["edit", "quality"], "scenarios": actions}
                 )
@@ -850,8 +867,8 @@ class WorkflowTests(unittest.TestCase):
                             )
                             self.assertNotIn(briefs.SIGNALS[flag], technical["prompt"])
                         self.assertEqual(plan["remaining"], 2)
-                        self.assertEqual(plan["calls"], 12)
-                        self.assertEqual(plan["words"], 350)
+                        self.assertNotIn("calls", plan)
+                        self.assertNotIn("words", plan)
 
     def test_unplanned_blocked_action_is_named_even_when_all_plans_pass(self):
         self.start(level="low")
@@ -978,10 +995,26 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn(CHECKS["mixed_versions"], first + second)
         one = {"defect_id": "one", "location": "a:1", "claim": "missing record"}
         two = {"defect_id": "two", "location": "b:2", "claim": "duplicate record"}
-        pending = self.call("submit", [self.result("initial-1", candidates=[one])])
+        pending = self.call(
+            "submit",
+            [
+                self.result(
+                    "initial-1",
+                    candidates=[one],
+                    check_evidence={"rollback": "a:1 restores"},
+                )
+            ],
+        )
         self.assertEqual(pending["pending"], ["initial-2"])
         coverage = self.call(
-            "submit", [self.result("initial-2", candidates=[one, two])]
+            "submit",
+            [
+                self.result(
+                    "initial-2",
+                    candidates=[one, two],
+                    check_evidence={"test_quality": "a:2 assertion"},
+                )
+            ],
         )
         self.assertEqual(coverage["phase"], "coverage")
         verify = self.call("next", {"gaps": []})["dispatch"][0]["prompt"]
@@ -1047,8 +1080,239 @@ class WorkflowTests(unittest.TestCase):
             4,
         )
 
-    def test_partial_finder_keeps_evidence_but_cannot_complete(self):
+    def test_recovery_preserves_assignments_evidence_and_spare_turn(self):
+        for status, gap in [
+            ("failed", "instructions only"),
+            ("partial", "backend subset"),
+            ("complete", "pagination skipped"),
+            ("timeout", "call limit"),
+        ]:
+            with self.subTest(status=status):
+                info = self.start()
+                self.assertEqual(info["budget"]["retries_per_assignment"], 2)
+                plan = self.call(
+                    "plan",
+                    {
+                        "assignments": ["state", "all pages"],
+                        "required_checks": {"initial-2": ["read page two"]},
+                        "checks": {"initial-2": ["test_quality"]},
+                    },
+                )
+                self.assertNotIn("tool calls", plan["dispatch"][1]["prompt"])
+                wave = self.call(
+                    "submit",
+                    [
+                        self.result("initial-1"),
+                        self.result("initial-2", status=status, gaps=gap),
+                    ],
+                )
+                (retry,) = wave["dispatch"]
+                self.assertEqual(retry["retry_of"], "initial-2")
+                self.assertEqual(
+                    retry["required_checks"], ["read page two", "test_quality"]
+                )
+                self.assertNotIn(gap, retry["prompt"])
+                self.assertEqual(
+                    self.call("next", {"gaps": []})["pending"], [retry["pass_id"]]
+                )
+                second = self.call(
+                    "submit",
+                    [
+                        self.result(
+                            retry["pass_id"],
+                            check_evidence={
+                                "test_quality": "test:2 expects both pages"
+                            },
+                            tool_calls=14,
+                        )
+                    ],
+                )
+                (final,) = second["dispatch"]
+                self.assertEqual(final["pass_id"], "initial-2-retry-2")
+                coverage = self.call(
+                    "submit",
+                    [
+                        self.result(
+                            final["pass_id"],
+                            tool_calls=18,
+                            check_evidence={
+                                "read page two": "reader:3 follows next page",
+                                "test_quality": "test:2 expects both pages",
+                            },
+                        )
+                    ],
+                )
+                self.assertEqual(coverage["flexible_turns"], 1)
+                self.assertNotIn("partial_finders", coverage)
+                self.call("next", {"gaps": []})
+                self.call("submit", [self.result("verify-1")])
+                self.call("next")
+                done = self.call(
+                    "finish",
+                    {
+                        "status": "complete",
+                        "coverage": "both pages",
+                        "uncovered_areas": [],
+                        "stale": False,
+                    },
+                )
+                self.assertEqual(done["turns"], 3)
+                data = self.call("export")
+                self.assertEqual(len(data["workflow"]["recoveries"]), 2)
+                self.assertEqual(len(data["results"]), 5)
+                metrics = workflow.run("stats", "example/change", {})["recovery"]
+                row = next(item for item in metrics if item["run_id"] == self.run_id)
+                self.assertEqual(
+                    (row["retries"], row["recovered"], row["tool_calls"]), (2, 1, 32)
+                )
+
+    def test_exit_without_result_and_fresh_high_replacement(self):
+        self.start("high")
+        plan = self.call("plan", {"assignments": ["read", "cost", "state", "compare"]})
+        pending = self.call(
+            "submit", [self.result(f"initial-{i}") for i in range(2, 5)]
+        )
+        self.assertEqual(pending["pending"], ["initial-1"])
+        self.assertIn("exited", pending["pending_action"])
+        wave = self.call(
+            "submit",
+            [{"pass_id": "initial-1", "status": "failed", "gaps": "worker exited"}],
+        )
+        (job,) = wave["dispatch"]
+        for key in ("model", "effort", "fork_turns", "assignment"):
+            self.assertEqual(job[key], plan["dispatch"][0][key])
+        self.assertIn(briefs.SIGNALS["alternate_states"], job["prompt"])
+        with self.assertRaisesRegex(ValueError, "two cases"):
+            self.call("submit", [self.result(job["pass_id"])])
+        coverage = self.call(
+            "submit",
+            [self.result(job["pass_id"], alternate_na="fixed input at reader:2")],
+        )
+        self.assertEqual(coverage["flexible_turns"], 2)
+
+    def test_gap_retry_preserves_independent_verification(self):
         self.start()
+        self.call("plan", {"assignments": ["state", "cost"]})
+        self.call("submit", [self.result("initial-1"), self.result("initial-2")])
+        self.call("next", {"gaps": ["check page two"]})
+        (retry,) = self.call(
+            "submit", [self.result("gap-1", status="partial", gaps="skipped page two")]
+        )["dispatch"]
+        self.assertEqual(retry["assignment"], "check page two")
+        verify = self.call(
+            "submit",
+            [self.result(retry["pass_id"], coverage="reader:3 follows next page")],
+        )
+        self.assertEqual(verify["phase"], "verify")
+        self.call("submit", [self.result("verify-1")])
+        done = self.call(
+            "finish",
+            {
+                "status": "complete",
+                "coverage": "all pages",
+                "uncovered_areas": [],
+                "stale": False,
+            },
+        )
+        self.assertEqual(done["turns"], 4)
+        self.assertEqual(done["gap_finders"], 1)
+
+    def test_recovery_stops_after_two_attempts_and_names_blocker(self):
+        self.start("low")
+        self.call("plan", {"assignments": ["read all pages"]})
+        wave = self.call("submit", [self.result("initial-1", coverage=None)])
+        for attempt in (1, 2):
+            (job,) = wave["dispatch"]
+            self.assertEqual(job["pass_id"], f"initial-1-retry-{attempt}")
+            wave = self.call(
+                "submit",
+                [self.result(job["pass_id"], status="failed", gaps="source missing")],
+            )
+        self.assertEqual(wave["phase"], "partial")
+        self.assertEqual(wave["blockers"][0]["reason"], "source missing")
+        self.assertFalse(self.call("advance")["dispatch"])
+        with self.assertRaisesRegex(ValueError, "scheduled verification"):
+            self.call(
+                "finish",
+                {
+                    "status": "complete",
+                    "coverage": "pages",
+                    "stale": False,
+                    "uncovered_areas": [],
+                },
+            )
+        self.call(
+            "finish",
+            {
+                "status": "partial",
+                "gaps": "source missing",
+                "uncovered_areas": ["pages"],
+            },
+        )
+
+    def test_missing_verification_and_dedicated_checks_get_replacements(self):
+        self.start()
+        self.call("plan", {"assignments": ["state", "cost"]})
+        claim = {"defect_id": "lost", "location": "form:1", "claim": "save loses color"}
+        self.call(
+            "submit",
+            [self.result("initial-1", candidates=[claim]), self.result("initial-2")],
+        )
+        self.call("next")
+        check = {
+            "defect_id": "lost",
+            "method": "trace",
+            "verdict": "confirmed",
+            "evidence": "form:1 resets color",
+        }
+        for original in ["verify-1", "correction-1"]:
+            wave = self.call("submit", [self.result(original)])
+            (retry,) = wave["dispatch"]
+            self.assertEqual(retry["retry_of"], original)
+            self.assertIn("save loses color", retry["prompt"])
+            self.call("submit", [self.result(retry["pass_id"], checks=[check])])
+            if original == "verify-1":
+                self.call("next", {"priority": ["lost"]})
+        self.call(
+            "record",
+            [
+                {
+                    "table": "findings",
+                    "defect_id": "lost",
+                    "scope_status": "in_scope",
+                    "category": "state",
+                    "severity": "major",
+                    "trigger": "save",
+                    "impact": "lost color",
+                    "evidence": "form:1",
+                    "verdict": "confirmed",
+                    "reported": True,
+                }
+            ],
+        )
+        self.call(
+            "finish",
+            {
+                "status": "complete",
+                "coverage": "save",
+                "uncovered_areas": [],
+                "stale": False,
+            },
+        )
+
+    def test_limits_can_be_restored_independently(self):
+        self.start(settings="flexible_limits: false")
+        plan = self.call("plan", {"assignments": ["state", "cost"]})
+        self.assertEqual((plan["calls"], plan["words"]), (12, 350))
+        self.assertIn("Limit 12 tool calls", plan["dispatch"][0]["prompt"])
+        wave = self.call(
+            "submit",
+            [self.result("initial-1", status="failed"), self.result("initial-2")],
+        )
+        self.assertEqual(wave["calls"], 12)
+
+    def test_partial_finder_keeps_evidence_but_cannot_complete(self):
+        self.start(settings="assignment_recovery: false")
         self.call("plan", {"assignments": ["edit", "restore"]})
         claim = {
             "defect_id": "lost",
@@ -1122,7 +1386,9 @@ class WorkflowTests(unittest.TestCase):
             ("", {"candidates": []}),
         ]:
             with self.subTest(settings=settings, changes=changes):
-                self.start(level="low", settings=settings)
+                self.start(
+                    level="low", settings=settings + "\nassignment_recovery: false"
+                )
                 self.call("plan", {"assignments": ["review edit"]})
                 response = self.call(
                     "submit",

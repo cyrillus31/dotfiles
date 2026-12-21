@@ -17,6 +17,8 @@ CHECKS = {
     "production_settings": "Effective production settings — which values apply after defaults, overrides and feature flags? Identify missing evidence.",
 }
 SWITCHES = set(CHECKS) | {
+    "flexible_limits",
+    "assignment_recovery",
     "outcome_contract",
     "recheck_success",
     "interaction_parity",
@@ -98,6 +100,11 @@ def budget_for(level, flags):
     if not flags.get("independent_verification", True):
         budget["verifiers"] = []
     budget["turns"] = len(budget["finders"]) + len(budget["verifiers"]) + spare
+    if flags.get("flexible_limits"):
+        budget.pop("calls")
+        budget.pop("words")
+    if flags.get("assignment_recovery"):
+        budget["retries_per_assignment"] = 2
     return budget
 
 

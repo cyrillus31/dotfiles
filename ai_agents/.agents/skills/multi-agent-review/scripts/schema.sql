@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS results (
   input_tokens_by_call TEXT CHECK(json_valid(input_tokens_by_call) OR input_tokens_by_call IS NULL),
   peak_input_tokens INTEGER, total_input_tokens INTEGER, context_limit_tokens INTEGER,
   compactions INTEGER, output_tokens INTEGER, duration_seconds REAL, cost_usd REAL, tool_calls INTEGER,
-  coverage TEXT, gaps TEXT, result TEXT,
+  coverage TEXT, gaps TEXT, result TEXT, check_evidence TEXT,
   PRIMARY KEY(run_id,pass_id), FOREIGN KEY(run_id,pass_id) REFERENCES passes
 ) STRICT;
 
@@ -173,3 +173,22 @@ CREATE VIEW IF NOT EXISTS recurring AS
       JOIN misses USING(run_id,later_review_id)
       WHERE status='complete' AND stale=0 AND comparable=1
   ) WHERE category <> 'other' GROUP BY project,category;
+
+CREATE TABLE IF NOT EXISTS assignment_specs (
+  run_id TEXT, pass_id TEXT, spec TEXT NOT NULL CHECK(json_valid(spec)),
+  PRIMARY KEY(run_id,pass_id), FOREIGN KEY(run_id,pass_id) REFERENCES passes
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS recoveries (
+  run_id TEXT, pass_id TEXT, original TEXT NOT NULL, previous TEXT NOT NULL,
+  attempt INTEGER NOT NULL CHECK(attempt IN (1,2)), reason TEXT NOT NULL,
+  PRIMARY KEY(run_id,pass_id), UNIQUE(run_id,original,attempt), UNIQUE(run_id,previous),
+  FOREIGN KEY(run_id,pass_id) REFERENCES passes,
+  FOREIGN KEY(run_id,previous) REFERENCES passes,
+  FOREIGN KEY(run_id,original) REFERENCES assignment_specs
+) STRICT;
+
+CREATE VIEW IF NOT EXISTS current_passes AS
+  SELECT p.*,coalesce(r.original,p.pass_id) AS original,coalesce(r.attempt,0) AS attempt
+  FROM passes p LEFT JOIN recoveries r USING(run_id,pass_id)
+  WHERE NOT EXISTS (SELECT 1 FROM recoveries x WHERE x.run_id=p.run_id AND x.previous=p.pass_id);

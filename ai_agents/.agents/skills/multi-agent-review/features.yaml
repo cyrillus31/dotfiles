@@ -58,3 +58,7 @@ out_of_scope_suggestions: true # Report optional improvements separately.
 # Context
 targeted_checks: true          # Include only assigned checks in each finder brief.
 deferred_history: true         # Show lesson labels first. Fetch selected evidence on demand.
+
+# Assignment completion
+flexible_limits: true          # Work while making progress without call or word caps.
+assignment_recovery: true      # Retry incomplete assignments twice outside the normal turn budget.
