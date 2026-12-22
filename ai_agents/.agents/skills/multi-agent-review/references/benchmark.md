@@ -94,7 +94,7 @@ The runner alternates which version goes first. Each review gets a fresh directo
 
 The results file includes elapsed seconds, requested model settings, observed worker settings and context measurements when available. Check worker differences before attributing a change to the prompt. Blind runs exclude project history. Test history separately with a fixed set of earlier records.
 
-To test paired scenario checks, compare the same release with `revision_comparison` on and off. Keep `high_sol_only`, level and coordinator model fixed. Use `stats PROJECT` to compare coverage gaps across complete and partial runs. For complete benchmark runs, compare confirmed reference matches and cost. `scenario_coverage.paired_checked` counts paired checks when the flag is on and is null when it is off. Coverage counts depend on the cases each review plans. Keep known defects and negative controls fixed when comparing detection. Missing observed model versions stay null.
+To test paired scenario checks, compare the same release with `revision_comparison` on and off. Keep the available worker models, level and coordinator model fixed. Use `stats PROJECT` to compare coverage gaps across complete and partial runs. For complete benchmark runs, compare confirmed reference matches and cost. `scenario_coverage.paired_checked` counts paired checks when the flag is on and is null when it is off. Coverage counts depend on the cases each review plans. Keep known defects and negative controls fixed when comparing detection. Missing observed model versions stay null.
 
 ## 4. Interpret the result
 

@@ -8,8 +8,6 @@ round_profiles: true          # Vary High priorities within a requested series.
 specialized_finders: true       # Assign a different specialty to each finder.
 isolated_assignments: true     # Hide other assignments in the same wave.
 multiple_finders: true         # Use the full initial finder count for this level.
-model_diversity: true          # Use the preferred model family for each role.
-high_sol_only: true            # Pin every high-profile worker to GPT-6.2 Sol.
 end_to_end_trace: true         # Trace writes through downstream readers.
 test_quality: true             # Check whether tests detect broken behavior.
 concurrency: true              # Check interruption and operation order.

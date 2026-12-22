@@ -1166,6 +1166,56 @@ class WorkflowTests(unittest.TestCase):
                     (row["retries"], row["recovered"], row["tool_calls"]), (2, 1, 32)
                 )
 
+    def test_all_levels_prefer_astra_and_record_the_scheduled_effort(self):
+        for level, effort in (("low", "medium"), ("medium", "medium"), ("high", "high")):
+            with self.subTest(level=level):
+                run = self.start(level)
+                plan = {
+                    "models": {
+                        "luna": "gpt-6-luna",
+                        "sol": "gpt-6.2-sol",
+                        "astra": "gpt-6.3-astra",
+                    },
+                    "assignments": run["specialties"],
+                }
+                jobs = self.call("plan", plan)["dispatch"]
+                self.assertEqual(len(jobs), len(run["specialties"]))
+                for job in jobs:
+                    self.assertEqual(
+                        (job["model"], job["effort"]), ("gpt-6.3-astra", effort)
+                    )
+                for row in self.call("export")["passes"]:
+                    self.assertEqual(row["requested_model"], "gpt-6.3-astra")
+                    self.assertEqual(row["requested_effort"], effort)
+
+    def test_sol_fallback_uses_high_effort_through_retry_and_verification(self):
+        self.start("low")
+        plan = {
+            "models": {"astra": "gpt-6.2-astra", "sol": "gpt-6.2-sol"},
+            "assignments": ["user action"],
+        }
+        jobs = self.call("plan", plan)["dispatch"]
+        failure = {"pass_id": "initial-1", "status": "failed", "gaps": "worker exited"}
+        retry = self.call("submit", [failure])["dispatch"]
+        self.call("submit", [self.result(retry[0]["pass_id"])])
+        verify = self.call("next", {})["dispatch"]
+        for batch in (jobs, retry, verify):
+            (job,) = batch
+            self.assertEqual((job["model"], job["effort"]), ("gpt-6.2-sol", "high"))
+        for row in self.call("export")["passes"]:
+            self.assertEqual(row["requested_model"], "gpt-6.2-sol")
+            self.assertEqual(row["requested_effort"], "high")
+
+    def test_no_implicit_downgrade_when_neither_model_is_available(self):
+        self.start()
+        plan = {"assignments": ["outcome", "quality"]}
+        for models in ({}, {"luna": "gpt-6-luna"}, {"sol": "gpt-6.1-sol"}):
+            with self.assertRaisesRegex(ValueError, "No supported reviewer"):
+                self.call("plan", {**plan, "models": models})
+            self.assertEqual(self.call("export")["passes"], [])
+        for job in self.call("plan", plan)["dispatch"]:
+            self.assertEqual((job["model"], job["effort"]), ("gpt-6.3-astra", "medium"))
+
     def test_exit_without_result_and_fresh_high_replacement(self):
         self.start("high")
         plan = self.call("plan", {"assignments": ["read", "cost", "state", "compare"]})

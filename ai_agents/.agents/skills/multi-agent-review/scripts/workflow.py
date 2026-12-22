@@ -20,6 +20,18 @@ def require(condition, message):
         raise ValueError(message)
 
 
+ASTRA = "gpt-6.3-astra"
+SOL = "gpt-6.2-sol"
+
+
+def worker_settings(models, level):
+    if models.get("astra") == ASTRA:
+        return ASTRA, "high" if level == "high" else "medium"
+    if models.get("sol") == SOL:
+        return SOL, "high"
+    raise ValueError(f"No supported reviewer available. Supply {ASTRA} or {SOL}.")
+
+
 def scenarios(values):
     require(isinstance(values, list), "Provide an ordered list of scenarios")
     require(
@@ -425,7 +437,7 @@ def schedule(db, command, run_id, request):
         else:
             require(not request.get("scenarios"), "Scenario coverage disabled")
         signals = diff_signals(request.get("source"), review, flags)
-        models = request.get("models", {})
+        models = request.get("models", {"astra": ASTRA})
         require(
             isinstance(models, dict)
             and all(
@@ -585,7 +597,7 @@ def schedule(db, command, run_id, request):
                 },
             )
     initial_cases = list(cases) if phase == "initial" else []
-    families = budget["finders" if role == "finder" else "verifiers"]
+    requested_model, requested_effort = worker_settings(models, review["level"])
     for index, assignment in enumerate(assignments):
         pass_id = f"{phase}-{index + 1}"
         cues = []
@@ -641,12 +653,6 @@ def schedule(db, command, run_id, request):
             and flags.get("interaction_parity")
         ):
             cues.append("interaction_parity")
-        requested_model = next(iter(models.values()), None)
-        if flags.get("model_diversity", True):
-            requested_model = (
-                models.get(families[index % len(families)]) or requested_model
-            )
-        requested_model = budget.get("fixed_model", requested_model)
         db.execute(
             """INSERT INTO passes(run_id,pass_id,role,context_mode,discovery_wave,assignment,
                harness,requested_model,requested_effort,prior_findings_seen)
@@ -658,7 +664,7 @@ def schedule(db, command, run_id, request):
                 wave,
                 assignment,
                 requested_model,
-                review["level"],
+                requested_effort,
                 role != "finder",
             ),
         )
@@ -679,7 +685,7 @@ def schedule(db, command, run_id, request):
                     else {}
                 ),
                 "model": requested_model,
-                "effort": review["level"],
+                "effort": requested_effort,
                 "fork_turns": "none",
             }
         )

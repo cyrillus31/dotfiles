@@ -48,6 +48,8 @@
 
 ## Release history
 
+**0.12.0** — 2026-12-22. All worker roles prefer Astra 6.3. Low and Medium use medium effort. High uses high effort. The only fallback is Sol 6.2 High. This replaces role-based model selection and the High Sol pin. Existing private overrides for those two switches no longer affect dispatch. The scheduler tests cover exact model IDs, effort, retry, verification and unavailable models. Review quality has not been benchmarked for this change.
+
 **0.11.0** — 2026-12-21. Four partial reviews exposed unfinished assignments and unused capacity. Workers can continue while making progress. The scheduler gives each unfinished assignment up to two fresh attempts outside the normal turn budget. This limit is a local cost control. The recorder keeps every attempt, checks evidence for named requirements and uses the latest attempt for completion. [Offline tests](../scripts/test_workflow.py) simulate early exit, partial inspection, skipped requirements and exhausted calls. Live detection and cost effects remain unmeasured.
 
 **0.10.1** — 2026-12-17. The recorder also accepts an optional basis on an additional scenario a finder derives independently. The 0.10.0 recorder rejected that field outside the planned goals. The workflow test submits planned and independent evidence together and verifies the exported source. Worker prompts and budgets are unchanged.
