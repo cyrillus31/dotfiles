@@ -32,6 +32,8 @@ export async function readMapInput(input) {
   }
 
   const result = await snapshot(map);
+  if (Array.isArray(map.contracts)) result.contracts = await Promise.all(map.contracts.map(expand));
+  if (map.layout !== undefined) result.layout = await expand(map.layout);
   if (map.base !== undefined) result.base = await snapshot(map.base);
   return result;
 }

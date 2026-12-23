@@ -47,6 +47,7 @@
   let graphId;
   let graphDepth = 0;
   let network;
+  let comparisonBounds;
   const hiddenByGraph = new Map();
   const buttons = new Map();
 
@@ -95,7 +96,7 @@
     if (Array.isArray(value)) return value.map(stable);
     if (value && typeof value === "object") {
       return Object.fromEntries(Object.keys(value).sort()
-        .filter((key) => !["evidence", "step", "problem", "paths"].includes(key))
+        .filter((key) => !["evidence", "step", "problem", "paths", "insights"].includes(key))
         .map((key) => [key, stable(value[key])]));
     }
     return value;
@@ -163,7 +164,8 @@
     for (const nodeId of trail) {
       const record = visibleGraph?.nodes.find(({ item }) => item.id === nodeId);
       const requested = detailTargets[graphDepth];
-      const detail = requested && [record?.item.detail, record?.before?.detail].includes(requested)
+      const insight = mode !== "diff" && record?.item.insights?.includes(requested);
+      const detail = insight || (requested && [record?.item.detail, record?.before?.detail].includes(requested))
         ? requested : record?.item.detail ?? record?.before?.detail;
       const target = detail && graphFor(detail);
       if (!target) break;
@@ -183,7 +185,7 @@
       for (const key of ["lesson", "lessonCase", "lessonView"]) fragment.set(key, initial.get(key));
     }
     if (trail.length) fragment.set("path", trail.join("/"));
-    if (mode === "diff" && detailTargets.some(Boolean)) fragment.set("details", detailTargets.join("/"));
+    if (detailTargets.some(Boolean)) fragment.set("details", detailTargets.join("/"));
     if (selection) fragment.set("select", selection);
     if (sequenceIndex !== null) fragment.set("step", sequenceIndex);
     if (typeof liveVersion !== "undefined") {
@@ -199,7 +201,7 @@
     history.replaceState(null, "", "#" + fragment.toString());
   }
 
-  function openDetail(nodeId) {
+  function openDetail(nodeId, insight) {
     tour = undefined;
     drillHistory.push(viewState());
     if (!graphDepth) {
@@ -208,6 +210,10 @@
     }
     trail = [...trail.slice(0, graphDepth), nodeId];
     detailTargets = detailTargets.slice(0, graphDepth);
+    if (insight) {
+      detailTargets[graphDepth] = insight;
+      focus = false;
+    }
     selection = null;
     inlineIndex = null;
     render();
@@ -357,78 +363,9 @@
       ...graph.edges.map((entry) => ["e:" + entry.item.id, entry])]);
   }
 
-  function layoutPositions(graph, sequence) {
-    const nodes = graph.nodes.map(({ item }) => item);
-    const parentIds = new Set(nodes.map((node) => node.parent));
-    const byId = new Map(nodes.map((node) => [node.id, node]));
-    const top = (item) => {
-      while (item.parent) item = byId.get(item.parent);
-      return item;
-    };
-    const lanes = new Map(nodes.filter((node) => !node.parent).map((node) => [node.id, []]));
-    for (const node of nodes) {
-      if (!parentIds.has(node.id)) lanes.get(top(node).id).push(node);
-    }
-    if ([...lanes.values()].some((lane) => lane.length > 1)) {
-      const rows = Math.max(...[...lanes.values()].map((lane) => lane.length));
-      return Object.fromEntries([...lanes.values()].flatMap((lane, column) =>
-        lane.map((node, row) => ["n:" + node.id, {
-          x: 335 * column, y: 103 * (row + (rows - lane.length) / 2),
-        }])));
-    }
-    const order = new Map(sequence.map((item, index) => [item.node, index]));
-    const rank = new Map(nodes.map((node) => [node.id, 0]));
-    const incoming = new Map(nodes.map((node) => [node.id, 0]));
-    const outgoing = new Map(nodes.map((node) => [node.id, []]));
-    for (const { item: edge } of graph.edges) {
-      if (edge.from === edge.to) continue;
-      outgoing.get(edge.from).push(edge.to);
-      incoming.set(edge.to, incoming.get(edge.to) + 1);
-    }
-    const ready = nodes.filter((node) => incoming.get(node.id) === 0).map((node) => node.id);
-    const placed = new Set();
-    for (let index = 0; index < ready.length; index += 1) {
-      const nodeId = ready[index];
-      placed.add(nodeId);
-      for (const target of outgoing.get(nodeId)) {
-        rank.set(target, Math.max(rank.get(target), rank.get(nodeId) + 1));
-        incoming.set(target, incoming.get(target) - 1);
-        if (incoming.get(target) === 0) ready.push(target);
-      }
-    }
-    const cyclic = nodes.filter((node) => !placed.has(node.id));
-    cyclic.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity));
-    cyclic.forEach((node, index) => rank.set(node.id, Math.max(rank.get(node.id), index)));
-    const occupied = new Map();
-    const laneRows = new Map();
-    const positions = Object.create(null);
-    const placements = [];
-    for (const node of nodes) {
-      if (parentIds.has(node.id)) continue;
-      const lane = top(node);
-      const group = lane.id === node.id && node.kind !== "service" ? "" : lane.id;
-      const column = rank.get(node.id);
-      const key = group + ":" + column;
-      const row = occupied.get(key) ?? 0;
-      occupied.set(key, row + 1);
-      laneRows.set(group, Math.max(row + 1, laneRows.get(group) ?? 0));
-      placements.push({ node, group, column, row });
-    }
-    const starts = new Map();
-    let topRow = 0;
-    for (const [group, rows] of laneRows) {
-      starts.set(group, topRow);
-      topRow += rows + 1;
-    }
-    for (const { node, group, column, row } of placements) {
-      positions["n:" + node.id] = { x: 335 * column, y: 107 * (starts.get(group) + row) };
-    }
-    return positions;
-  }
-
   function displayLabel(node) {
     const endpoint = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) (\/\S+)$/.exec(node.label);
-    if (!endpoint) return node.label;
+    if (!endpoint) return node.label.replace(/([\w$]{13,18})(?=[\w$]{5,})/g, "$1\n");
     const [, method, path] = endpoint;
     const lines = [];
     let line = "";
@@ -506,6 +443,7 @@
     if (!visibleGraph) return;
     const sequence = graphDepth === 0 ? scenario.sequence : activeGraphs(scenario)[graphId]?.sequence ?? [];
     const order = new Map(sequence.filter((step) => step.node).map((step) => [step.node, sequence.indexOf(step) + 1]));
+    const evidenceKind = activeGraphs(scenario)[graphId]?.kind;
     const nodes = visibleGraph.nodes.map(({ item, state }) => ({
       group: "nodes",
       data: { id: "n:" + item.id, kind: item.kind, paths: item.paths ?? [],
@@ -515,13 +453,20 @@
     }));
     const edges = visibleGraph.edges.map(({ item, state }) => ({
       group: "edges", data: { id: "e:" + item.id, source: "n:" + item.from, target: "n:" + item.to,
-        display: edgeDisplay(item, order, state) }, classes: state ?? "",
+        display: evidenceKind ? "" : edgeDisplay(item, order, state) }, classes: state ?? "",
     }));
-    const defaults = layoutPositions(visibleGraph, sequence);
+    const before = map.base?.graphs[graphId];
+    const after = map.graphs[graphId];
+    const graph = layoutGraph(before, after);
+    const sharedSequence = graphDepth === 0
+      ? map.scenarios.find(item => item.id === scenarioId)?.sequence
+      : after?.sequence;
+    const defaults = sharedPositions(graph, sharedSequence ?? sequence, map.layout?.[graphId]);
     const positions = { ...defaults };
     const dragged = draggedByGraph.get(graphId) ?? new Map();
     draggedByGraph.set(graphId, dragged);
     for (const [id, position] of dragged) if (positions[id]) positions[id] = position;
+    comparisonBounds = before && after && graph.nodes.length ? layoutBounds(positions) : null;
     network = cytoscape({
       container: $("canvas"), elements: [...nodes, ...edges], style: styles,
       layout: { name: "preset", positions, fit: false },
@@ -530,7 +475,7 @@
     for (const [id] of dragged) {
       if (!defaults[id]) continue;
       const node = network.getElementById(id);
-      if (node.union(node.ancestors()).some(overlapsUnrelatedNode)) {
+      if (node.length && node.union(node.ancestors()).some(overlapsUnrelatedNode)) {
         node.position(defaults[id]);
         dragged.delete(id);
       }
@@ -760,11 +705,24 @@
       panel.append(element("p", "What happens at this point? Select a node or arrow to inspect it."));
       return;
     }
-    panel.append(element("p", kindNames[record.item.kind] ?? "Call"), element("h3", record.item.label));
+    const kind = activeGraphs(scenarioFor(scenarioId))[graphId]?.kind;
+    const role = kind === "trace" ? (record.item.kind ? "Recorded span" : "Parent and child")
+      : kind === "candidates" ? (record.item.kind ? "Source candidate" : "Possible call") : kindNames[record.item.kind] ?? "Call";
+    panel.append(element("p", role), element("h3", record.item.label));
     if (record.state && record.state !== "same") panel.append(element("span", record.state, "tag " + record.state));
     if (!tour && (record.item.detail || record.before?.detail)) {
       const actions = element("div", undefined, "row actions");
       actions.append(button("Open " + (graphDepth ? "code flow" : "internal flow"), () => openDetail(record.item.id)));
+      panel.append(actions);
+    }
+    if (!tour && mode !== "diff" && record.item.insights?.length) {
+      const actions = element("div", undefined, "row actions");
+      const graphs = activeGraphs(scenarioFor(scenarioId));
+      for (const id of record.item.insights) {
+        const graph = graphs[id];
+        const title = graph.kind === "trace" ? "Recorded trace" : "Candidate calls";
+        actions.append(button(title + " · " + graph.nodes.length + " nodes", () => openDetail(record.item.id, id)));
+      }
       panel.append(actions);
     }
     if (record.state === "changed") {
@@ -890,7 +848,8 @@
     const steps = scenario.sequence;
     const index = rootIndex(scenario);
     const levels = ["Network", "Data and handlers", "Code"];
-    const level = levels[Math.min(graphDepth, 2)];
+    const level = graph?.kind === "trace" ? "Recorded trace"
+      : graph?.kind === "candidates" ? "Candidate calls" : levels[Math.min(graphDepth, 2)];
     const place = index < 0 ? "Overview · " + steps.length + " steps"
       : "Flow step " + (index + 1) + " of " + steps.length;
     $("position").textContent = level + " · " + place + (focus ? " · Focused path" : "");
@@ -914,6 +873,22 @@
       add("What should you remember?", scenario.takeaway ?? steps.at(-1)?.answer);
     }
     body.append(terms);
+    if (tour.stops.length > 1) {
+      const outline = element("details", undefined, "tour-outline");
+      outline.append(element("summary", "All questions · " + (tour.index + 1) + " of " + tour.stops.length));
+      const list = element("ol");
+      for (const [i, step] of tour.stops.entries()) {
+        const item = element("li");
+        const text = step.kind === "network" ? step.question
+          : (step.kind === "data" ? "Data · " : "Code · ") + step.question;
+        if (i < tour.index) item.append(button(text, () => moveTour(i)));
+        else item.textContent = text;
+        if (i === tour.index) item.setAttribute("aria-current", "step");
+        list.append(item);
+      }
+      outline.append(list);
+      body.append(outline);
+    }
   }
 
   function moveTour(index) {
@@ -1080,6 +1055,22 @@
     rows.push(...schemaRows);
     const groups = $("change-groups");
     groups.replaceChildren();
+    if (!onlyCase) for (const report of map.contracts ?? []) {
+      const section = element("section", undefined, "change-group");
+      section.append(element("h4", "API contract · " + report.label + " (" + report.changes.length + ")"),
+        element("small", "oasdiff compares the two specifications. Flow counts exclude these results."));
+      const items = element("ul", undefined, "change-list");
+      for (const change of report.changes) {
+        const item = element("li", undefined, "change");
+        const title = element("p");
+        const color = change.severity === "Error" ? "removed" : change.severity === "Warning" ? "changed" : "";
+        title.append(element("span", change.severity, "tag " + color), element("strong", change.operation));
+        item.append(title, element("small", change.text));
+        items.append(item);
+      }
+      section.append(items);
+      groups.append(section);
+    }
     for (const group of ["Endpoints", "Calls and transfers", "Data fields", "Database tables and columns · whole review",
       "Storage in this flow", "Other nodes and code", "Example values changed"]) {
       const entries = rows.filter((row) => row.group === group);
@@ -1160,7 +1151,9 @@
     $("board").hidden = !visibleGraph;
     $("filters").hidden = !visibleGraph;
     updateStatus(scenario);
-    $("legend").replaceChildren(element("span", "Arrows show call or data direction."));
+    const kind = scenario && activeGraphs(scenario)[graphId]?.kind;
+    $("legend").replaceChildren(element("span", kind === "trace" ? "Arrows point from parent to child spans."
+      : kind === "candidates" ? "Arrows point to functions or endpoints the code may call." : "Arrows show call or data direction."));
     if (mode === "diff" && !incompleteCase(scenarioId)) {
       for (const [label, state] of [["Added", "added"], ["Changed", "changed"], ["Removed", "removed"]]) {
         $("legend").append(element("span", label, "tag " + state));
@@ -1172,7 +1165,7 @@
       updateGraphControls();
       renderInspector();
       routeEdges();
-      network.fit(network.elements(":visible"), 35);
+      network.fit(comparisonBounds ?? network.elements(":visible"), 35);
     }
     saveLocation();
   }
@@ -1202,6 +1195,10 @@
   $("modes").hidden = !map.base;
   for (const key of modes) {
     const control = button(key[0].toUpperCase() + key.slice(1), () => {
+      if (graphDepth && scenarioFor(scenarioId) && activeGraphs(scenarioFor(scenarioId))[graphId]?.kind) {
+        selection = "n:" + trail[graphDepth - 1];
+        trail = trail.slice(0, graphDepth - 1);
+      }
       mode = key;
       inlineIndex = null;
       detailTargets = [];

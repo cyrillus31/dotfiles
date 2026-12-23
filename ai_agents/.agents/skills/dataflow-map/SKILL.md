@@ -3,7 +3,9 @@ name: dataflow-map
 description: Create an interactive, source-backed map of how data moves in a system, feature, or merge request. Follow a task from its trigger through calls, transformations, storage, and its outcome. Compare before and after, or teach one flow as a guided walkthrough.
 ---
 
-# Dataflow map
+# Dataflow map 0.9
+
+## When to use this skill
 
 Build a use-case graph plus its editable JSON input. The browser page works independently of a guided walkthrough. Use the top-down structure from walkthrough and the question-and-answer sequence from sequence-construction. A reader can deepen a step without losing the rest of the sequence.
 
@@ -17,7 +19,20 @@ Build a use-case graph plus its editable JSON input. The browser page works inde
 
 Read [the graph format](references/graph-format.md) and use [the shipment graph](examples/shipment-graph.json) as a small comparison example. See [tooling and sources](references/tooling.md) for layout and protocol conventions.
 
+## What evidence can you collect automatically?
+
+Use the [local import commands](references/imports.md) when the relevant input is available.
+For Python, Go, or TypeScript, start with a specific handler or client function.
+Use Codebase Memory or an existing Understand Anything graph to find candidate calls.
+Inspect the sources before adding calls to a walkthrough. Attach candidate graphs and
+Jaeger traces to the relevant node with `insights`. For two OpenAPI files, add an
+oasdiff contract report to Diff. Keep each input tied to its own revision.
+The viewer runs without these optional tools. Keep source checkouts read-only. In Picture so far, check that All questions
+marks the current step and lets readers revisit earlier questions.
+
 Use OpenAPI for HTTP entry points, Protobuf for RPC schemas, and AsyncAPI for messages when the project provides specifications. Confirm routes, mounts, clients, workers, and storage in source. For a local OpenAPI or Swagger JSON file, `node <skill>/scripts/openapi-inventory.mjs <spec.json>` lists declared HTTP operations. It does not resolve references or infer calls. For Python, read the relevant FastAPI or Flask registrations. For Go, check router mounts, generated registration, and the server implementation. If the project supplies traces, distinguish observed calls from source-only paths.
+
+## How do you serve and verify the map?
 
 Start the local map with Docker Compose. Use an absolute path to the folder that contains `map.json`.
 

@@ -75,6 +75,10 @@ function evidence(value, path) {
 
 function validateGraph(graph, path, graphIds) {
   record(graph, path);
+  if (graph.kind !== undefined) {
+    check(["candidates", "trace"].includes(graph.kind), path + ".kind", "unknown evidence kind");
+    named(graph, path, ["problem", "description"]);
+  }
   list(graph.nodes, `${path}.nodes`);
   list(graph.edges, `${path}.edges`);
   optionalText(graph.problem, `${path}.problem`);
@@ -178,7 +182,19 @@ function validateSnapshot(snapshot, root) {
   const graphIds = new Set();
   for (const graphId of Object.keys(snapshot.graphs)) id(graphId, `${root}.graphs`, graphIds);
   for (const [graphId, graph] of Object.entries(snapshot.graphs)) {
-    validateGraph(graph, `${root}.graphs.${graphId}`, graphIds);
+    const path = `${root}.graphs.${graphId}`;
+    validateGraph(graph, path, graphIds);
+    for (const node of graph.nodes) {
+      const key = path + ".nodes." + node.id;
+      if (node.detail) check(!snapshot.graphs[node.detail]?.kind, key, "use insights for evidence graphs");
+      if (node.insights === undefined) continue;
+      list(node.insights, key + ".insights");
+      for (const target of node.insights) {
+        reference(target, graphIds, key + ".insights");
+        check(!graph.kind && ["trace", "candidates"].includes(snapshot.graphs[target]?.kind),
+          key + ".insights", "expected a trace or candidate graph");
+      }
+    }
   }
   const scenarioIds = new Set();
   for (const [index, scenario] of snapshot.scenarios.entries()) {
@@ -186,6 +202,7 @@ function validateSnapshot(snapshot, root) {
     named(scenario, where, ["title", "goal"]);
     id(scenario.id, `${where}.id`, scenarioIds);
     reference(scenario.graph, graphIds, `${where}.graph`);
+    check(!snapshot.graphs[scenario.graph].kind, where, "attach evidence to a node with insights");
     optionalText(scenario.problem, `${where}.problem`);
     optionalText(scenario.example, `${where}.example`);
     optionalText(scenario.takeaway, `${where}.takeaway`);
@@ -213,6 +230,24 @@ export function validateGraphMap(map) {
     }
   }
   validateSnapshot(map, "map");
+  if (map.contracts !== undefined) {
+    check(map.base, "map.contracts", "a contract comparison needs two snapshots");
+    list(map.contracts, "map.contracts");
+    for (const report of map.contracts) {
+      named(report, "contract", ["label"]);
+      list(report.changes, "contract.changes");
+      for (const change of report.changes) named(change, "contract change", ["rule", "operation", "text", "severity"]);
+    }
+  }
+  if (map.layout !== undefined) {
+    record(map.layout, "map.layout");
+    for (const [graph, positions] of Object.entries(map.layout)) {
+      record(positions, graph);
+      for (const [id, point] of Object.entries(positions)) {
+        check(Number.isFinite(point?.x) && Number.isFinite(point?.y), graph + "." + id, "expected x and y coordinates");
+      }
+    }
+  }
   if (map.base !== undefined) {
     validateSnapshot(map.base, "map.base");
     for (const [snapshot, other] of [[map, map.base], [map.base, map]]) {
@@ -233,6 +268,7 @@ export function validateGraphMap(map) {
     for (const [graphId, graph] of Object.entries(map.graphs)) {
       const before = map.base.graphs[graphId];
       if (!before) continue;
+      check(!graph.kind && !before.kind, graphId, "use a separate evidence graph ID for each snapshot");
       const oldNodes = new Map(before.nodes.map((node) => [node.id, node]));
       const oldEdges = new Map(before.edges.map((edge) => [edge.id, edge]));
       for (const node of graph.nodes) {
@@ -257,9 +293,9 @@ export function validateGraphMap(map) {
 
 export async function renderGraphMap(map, { liveVersion } = {}) {
   validateGraphMap(map);
-  const [template, library, script, styles, tour, routing, live, changes] = await Promise.all([
+  const [template, library, script, styles, tour, routing, live, changes, layout] = await Promise.all([
     "interface/page.html", "vendor/cytoscape-3.35.1.min.js", "graph/viewer.js", "interface/theme.css",
-    "graph/tour.js", "graph/routing.js", "interface/live.js", "graph/changes.js",
+    "graph/tour.js", "graph/routing.js", "interface/live.js", "graph/changes.js", "graph/layout.js",
   ].map((name) => readFile(new URL(`../assets/${name}`, import.meta.url), "utf8")));
   const data = JSON.stringify(map).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e").replaceAll("&", "\\u0026");
   let page = template;
@@ -276,7 +312,7 @@ export async function renderGraphMap(map, { liveVersion } = {}) {
     "/* GRAPH_SCRIPT */": script,
     "/* GRAPH_STYLES */": styles,
     "/* TOUR_SCRIPT */": tour,
-    "/* ROUTING_SCRIPT */": routing,
+    "/* ROUTING_SCRIPT */": layout + "\n" + routing,
     "/* CHANGES_SCRIPT */": changes,
     "/* LIVE_SCRIPT */": liveVersion ? "const liveVersion = " + JSON.stringify(liveVersion) + ";\n" + live : "",
   })[marker]);
